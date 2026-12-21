@@ -94,17 +94,20 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       });
       if (res.ok) {
         const data = await res.json();
+        dispatch({ type: 'SET_USER', payload: { token, email: data.email } });
         dispatch({ type: 'SET_PROFILE', payload: data });
         return data;
-      } else {
-        // Token invalid or other error
+      } else if (res.status === 401 || res.status === 403) {
+        // Only log out when token is genuinely invalid/expired
         localStorage.removeItem('token');
         dispatch({ type: 'LOGOUT' });
+        throw new Error('Session expired. Please log in again.');
+      } else {
         throw new Error('Failed to fetch user profile');
       }
     } catch (error: any) {
       console.error('Failed to fetch profile', error);
-      throw error; // Propagate error so callers know auth is incomplete
+      throw error;
     }
   };
 
@@ -146,6 +149,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       dispatch({ type: 'SET_USER', payload: { email } });
 
       const userProfile = await fetchUserProfile(data.token);
+      if (userProfile?.role !== 'vendor') {
+        localStorage.removeItem('vendor_active_session');
+      }
       toast.success(`Welcome ${userProfile.full_name}!`);
       return userProfile;
     } catch (error: any) {
@@ -169,6 +175,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         throw new Error(data.message || 'Admin login failed');
       }
       localStorage.setItem('token', data.token);
+      localStorage.removeItem('vendor_active_session');
       dispatch({ type: 'SET_USER', payload: { email } });
 
       const userProfile = await fetchUserProfile(data.token);
@@ -183,6 +190,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
 
   const signOut = async () => {
     localStorage.removeItem('token');
+    localStorage.removeItem('vendor_active_session');
     dispatch({ type: 'LOGOUT' });
     toast.success('Signed out successfully');
   };
