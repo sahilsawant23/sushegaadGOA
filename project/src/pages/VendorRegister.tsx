@@ -198,7 +198,7 @@ const VendorRegister: React.FC = () => {
             <span>Goa Tourism Partner Onboarding</span>
           </span>
           <h1 className="text-3xl sm:text-5xl font-black tracking-tight text-slate-900 dark:text-white mb-3">
-            Partner Portal 🏖️
+            Partner Portal
           </h1>
           <p className="text-slate-600 dark:text-slate-300 text-sm sm:text-base max-w-xl mx-auto leading-relaxed">
             Register your account, sign in, and complete the official Shack & Restaurant Legal Verification Form.
@@ -429,7 +429,7 @@ const VendorRegister: React.FC = () => {
                   Authenticated: {authenticatedVendor?.email}
                 </span>
                 <h2 className="text-xl font-black text-slate-900 dark:text-white mt-1">
-                  Step 3: Shack / Cafe Business & Legal Document Submission Form 📜
+                  Step 3: Shack / Cafe Business & Legal Document Submission Form
                 </h2>
               </div>
               <span className="px-3 py-1 bg-emerald-50 dark:bg-emerald-950 text-emerald-600 font-bold text-xs rounded-xl border border-emerald-500/20">

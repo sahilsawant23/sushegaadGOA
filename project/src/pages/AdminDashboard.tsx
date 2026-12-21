@@ -3,8 +3,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
   Users, Calendar, DollarSign, TrendingUp, Eye, Trash2, LogOut, Search, FileDown,
   Plus, X, Shield, Menu, Power, Sparkles, Star, MessageSquare, Clock, MapPin,
-  Settings, Award, HelpCircle, Phone, FileText, CheckCircle, AlertCircle, ArrowUpRight, Bike
+  Settings, Award, HelpCircle, Phone, FileText, CheckCircle, AlertCircle, ArrowUpRight, Bike, CreditCard, Printer
 } from 'lucide-react';
+import {
+  PaymentRecord,
+  PAYMENT_CATEGORY_META,
+  getCategoryLabel,
+  downloadPaymentReceiptTxt,
+  printPaymentReceiptPdf
+} from '../utils/paymentUtils';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { EventsTab } from '../components/admin/EventsTab';
@@ -123,6 +130,7 @@ const AdminDashboard: React.FC = () => {
   const [users, setUsers] = useState<User[]>([]);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [rentalBookings, setRentalBookings] = useState<RentalBooking[]>([]);
+  const [rentalVehicles, setRentalVehicles] = useState<any[]>([]);
   const [rentalSearch, setRentalSearch] = useState('');
   const [filteredBookings, setFilteredBookings] = useState<Booking[]>([]);
   const [guides, setGuides] = useState<any[]>([]);
@@ -131,11 +139,15 @@ const AdminDashboard: React.FC = () => {
   const [events, setEvents] = useState<Event[]>([]);
   const [destinations, setDestinations] = useState<any[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'bookings' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'bookings' | 'payments' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'settings'>('overview');
+  const [adminPayments, setAdminPayments] = useState<PaymentRecord[]>([]);
+  const [paymentCategoryFilter, setPaymentCategoryFilter] = useState<string>('all');
+  const [paymentSearch, setPaymentSearch] = useState<string>('');
   const [menuOpen, setMenuOpen] = useState(false);
 
   const [vendorListings, setVendorListings] = useState<any[]>([]);
   const [selectedVendorModal, setSelectedVendorModal] = useState<any | null>(null);
+  const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
 
   const [showAdminAddVendorModal, setShowAdminAddVendorModal] = useState(false);
   const [adminVendorTitle, setAdminVendorTitle] = useState('');
@@ -144,14 +156,14 @@ const AdminDashboard: React.FC = () => {
   const [adminVendorOwner, setAdminVendorOwner] = useState('');
   const [adminVendorLicense, setAdminVendorLicense] = useState('');
 
-  const handleAdminAddVendor = (e: React.FormEvent) => {
+  const handleAdminAddVendor = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!adminVendorTitle || !adminVendorLocation) {
       toast.error('Please fill title and location');
       return;
     }
 
-    const created = {
+    let created = {
       id: `v-${Date.now()}`,
       title: adminVendorTitle,
       type: adminVendorType,
@@ -164,6 +176,21 @@ const AdminDashboard: React.FC = () => {
       registeredAt: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
       status: 'Active'
     };
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/vendors/listings`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(created)
+      });
+      if (res.ok) {
+        const d = await res.json();
+        if (d?.listing?.id) {
+          created.id = d.listing.id;
+          await fetch(`${API_BASE_URL}/admin/vendors/listings/${created.id}/approve`, { method: 'PUT' });
+        }
+      }
+    } catch {}
 
     const updated = [created, ...vendorListings];
     setVendorListings(updated);
@@ -179,56 +206,33 @@ const AdminDashboard: React.FC = () => {
   };
 
   useEffect(() => {
-    const fetchRealtimeListings = () => {
+    const fetchRealtimeListings = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/vendors/listings`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data) && data.length > 0) {
+            const normalized = data.map((v: any) => ({
+              ...v,
+              ownerName: v.ownerName || v.owner_name || 'Goan Partner',
+              licenseNumber: v.licenseNumber || v.license_number || 'GOA-TSM-2026-REG',
+              capacityOrInventory: v.capacityOrInventory || v.capacity_inventory || '30 Units',
+              registeredAt:
+                v.registeredAt ||
+                (v.created_at ? new Date(v.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent')
+            }));
+            setVendorListings(normalized);
+            localStorage.setItem('goa_vendor_listings', JSON.stringify(normalized));
+            return;
+          }
+        }
+      } catch {}
+
       const savedListings = localStorage.getItem('goa_vendor_listings');
       if (savedListings) {
         try {
           setVendorListings(JSON.parse(savedListings));
         } catch (e) {}
-      } else {
-        const initial = [
-          {
-            id: 'v-101',
-            title: 'Curlies Beach Shack & Sunset Deck',
-            type: 'Beach Shack',
-            location: 'Anjuna Beach',
-            ownerName: 'Mario D\'Souza',
-            email: 'mario@curliesgoa.com',
-            phone: '+91 9822112233',
-            licenseNumber: 'GOA-TSM-2026-981',
-            capacityOrInventory: '40 Beach Tables & Sunbeds',
-            registeredAt: '12 Jul 2026',
-            status: 'Active'
-          },
-          {
-            id: 'v-102',
-            title: 'Calangute Extreme Jet Ski & Paragliding',
-            type: 'Water Sports Operator',
-            location: 'Calangute Beach',
-            ownerName: 'Rahul Naik',
-            email: 'rahul@watersportsgoa.com',
-            phone: '+91 9890445566',
-            licenseNumber: 'GOA-WS-2026-442',
-            capacityOrInventory: '12 Speedboats & Jetskis',
-            registeredAt: '24 Jul 2026',
-            status: 'Pending Review'
-          },
-          {
-            id: 'v-103',
-            title: 'Vinayak Family Goan Seafood Restaurant',
-            type: 'Restaurant & Dining',
-            location: 'Panaji, North Goa',
-            ownerName: 'Suresh Fernandes',
-            email: 'contact@vinayakgoa.com',
-            phone: '+91 9822557788',
-            licenseNumber: 'FSSAI-GOA-110298',
-            capacityOrInventory: '60 Seater Indoor & Garden',
-            registeredAt: '28 Jul 2026',
-            status: 'Pending Review'
-          }
-        ];
-        setVendorListings(initial);
-        localStorage.setItem('goa_vendor_listings', JSON.stringify(initial));
       }
     };
 
@@ -236,7 +240,7 @@ const AdminDashboard: React.FC = () => {
 
     window.addEventListener('storage', fetchRealtimeListings);
     window.addEventListener('goa_vendor_update', fetchRealtimeListings);
-    const interval = setInterval(fetchRealtimeListings, 2000);
+    const interval = setInterval(fetchRealtimeListings, 5000);
 
     return () => {
       window.removeEventListener('storage', fetchRealtimeListings);
@@ -245,20 +249,26 @@ const AdminDashboard: React.FC = () => {
     };
   }, []);
 
-  const approveVendorListing = (id: string) => {
+  const approveVendorListing = async (id: string) => {
+    try {
+      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/approve`, { method: 'PUT' });
+    } catch {}
     const updated = vendorListings.map((v) => v.id === id ? { ...v, status: 'Active' } : v);
     setVendorListings(updated);
     localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
     window.dispatchEvent(new Event('goa_vendor_update'));
-    toast.success('Approved vendor listing! It is now live on the website.');
+    toast.success('Approved shack / vendor listing! It is now live on the website.');
   };
 
-  const rejectVendorListing = (id: string) => {
+  const rejectVendorListing = async (id: string) => {
+    try {
+      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/reject`, { method: 'PUT' });
+    } catch {}
     const updated = vendorListings.filter((v) => v.id !== id);
     setVendorListings(updated);
     localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
     window.dispatchEvent(new Event('goa_vendor_update'));
-    toast.error('Vendor listing rejected.');
+    toast.error('Shack / vendor listing rejected.');
   };
 
   const [showAddTour, setShowAddTour] = useState(false);
@@ -271,12 +281,31 @@ const AdminDashboard: React.FC = () => {
 
   useEffect(() => {
     if (state.isLoading) return;
-    if (!state.user || !state.isAdmin) {
-      // Allow bypass in dev/testing, but navigate to login in prod if unauthorized
-      // navigate('/login');
+    if (!localStorage.getItem('token') && !state.isAuthenticated) {
+      navigate('/login', { replace: true });
+      return;
     }
-    loadDashboardData();
-  }, [state.isAdmin, state.isLoading, state.user]);
+    if (state.profile && !state.isAdmin) {
+      const redirectMap: Record<string, string> = {
+        guide: '/guide/dashboard',
+        rental: '/rental/dashboard',
+        vendor: '/shack/dashboard',
+        user: '/dashboard'
+      };
+      navigate(redirectMap[state.profile.role] || '/login', { replace: true });
+      return;
+    }
+    if (state.isAdmin) {
+      loadDashboardData();
+      const timer = setInterval(() => loadDashboardData(), 5000);
+      const onFocus = () => loadDashboardData();
+      window.addEventListener('focus', onFocus);
+      return () => {
+        clearInterval(timer);
+        window.removeEventListener('focus', onFocus);
+      };
+    }
+  }, [state.isAdmin, state.isLoading, state.isAuthenticated, state.profile]);
 
   // Filter bookings logic
   useEffect(() => {
@@ -349,6 +378,9 @@ const AdminDashboard: React.FC = () => {
       const rentalsRes = await fetch(`${API_BASE_URL}/admin/rental-bookings`);
       if (rentalsRes.ok) setRentalBookings(await rentalsRes.json());
 
+      const vehiclesRes = await fetch(`${API_BASE_URL}/rentals/vehicles?includeAll=true`);
+      if (vehiclesRes.ok) setRentalVehicles(await vehiclesRes.json());
+
       const msgsRes = await fetch(`${API_BASE_URL}/admin/messages`, { headers });
       if (msgsRes.ok) setMessages(await msgsRes.json());
 
@@ -360,6 +392,9 @@ const AdminDashboard: React.FC = () => {
 
       const destRes = await fetch(`${API_BASE_URL}/destinations`);
       if (destRes.ok) setDestinations(await destRes.json());
+
+      const paymentsRes = await fetch(`${API_BASE_URL}/admin/payments`, { headers });
+      if (paymentsRes.ok) setAdminPayments(await paymentsRes.json());
 
     } catch (error) {
       console.error('Error loading data:', error);
@@ -462,6 +497,7 @@ const AdminDashboard: React.FC = () => {
     { id: 'overview' as const, icon: Clock, label: 'Overview' },
     { id: 'users' as const, icon: Users, label: 'User Directory' },
     { id: 'bookings' as const, icon: Calendar, label: 'Bookings & Orders' },
+    { id: 'payments' as const, icon: CreditCard, label: 'Payments & Receipts' },
     { id: 'rentals' as const, icon: Bike, label: 'Scooter & Car Rentals' },
     { id: 'guides' as const, icon: Award, label: 'Guides & Verification' },
     { id: 'vendors' as const, icon: Shield, label: 'Shack & Vendor Approvals' },
@@ -476,172 +512,192 @@ const AdminDashboard: React.FC = () => {
     return (
       <button
         onClick={() => { setActiveTab(id); setMenuOpen(false); }}
-        className={`relative w-full flex items-center space-x-3 px-5 py-3.5 rounded-xl text-sm font-medium transition-all group duration-200
-        ${isSelected
-            ? 'text-indigo-650 dark:text-indigo-400 bg-indigo-50/75 dark:bg-indigo-950/40 shadow-sm font-semibold'
-            : 'text-slate-600 dark:text-slate-400 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 hover:text-slate-900 dark:hover:text-slate-200'}`}
+        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+          isSelected
+            ? 'bg-blue-600 text-white shadow-sm'
+            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+        }`}
       >
-        <Icon size={20} className={`${isSelected ? 'text-indigo-600 dark:text-indigo-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-indigo-500 transition-colors'}`} />
-        <span>{label}</span>
-        {isSelected && (
-          <motion.div
-            layoutId="activeTabGlow"
-            className="absolute right-0 top-3 bottom-3 w-1 bg-indigo-650 dark:bg-indigo-400 rounded-full"
-            transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-          />
+        <span className="flex items-center space-x-3">
+          <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
+          <span className="truncate">{label}</span>
+        </span>
+        {id === 'bookings' && bookings.length > 0 && (
+          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'}`}>
+            {bookings.length}
+          </span>
         )}
       </button>
     );
   };
 
   const getStatusButtonClass = (status: string) => {
-    const base = "px-4 py-2 rounded-xl text-xs font-bold transition-colors active:scale-98 shadow-sm";
+    const base = "px-4 py-2 rounded-xl text-xs font-bold transition-colors active:scale-95 shadow-sm";
     if (bookingFilterStatus === status) {
-      return `${base} bg-indigo-600 text-white shadow-indigo-600/10`;
+      return `${base} bg-blue-600 text-white`;
     }
-    return `${base} bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50`;
+    return `${base} bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700`;
   };
 
   const getDateButtonClass = (filter: string) => {
-    const base = "px-4 py-2 rounded-xl text-xs font-bold transition-colors active:scale-98 shadow-sm";
+    const base = "px-4 py-2 rounded-xl text-xs font-bold transition-colors active:scale-95 shadow-sm";
     if (dateFilter === filter) {
-      return `${base} bg-indigo-650 text-white shadow-indigo-650/10`;
+      return `${base} bg-blue-600 text-white`;
     }
-    return `${base} bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:bg-slate-50`;
+    return `${base} bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700`;
   };
 
+  const pendingApprovalCount =
+    vendorListings.filter((l) => l.status === 'Pending Review').length +
+    guides.filter((g) => !g.is_verified).length;
+
   const stats = [
-    { name: 'Total Users', value: analytics.totalUsers, icon: Users, color: 'from-blue-500 to-indigo-500' },
+    { name: 'Total Users', value: analytics.totalUsers, icon: Users, color: 'from-blue-500 to-blue-600' },
     { name: 'Total Bookings', value: analytics.totalBookings, icon: Calendar, color: 'from-emerald-500 to-teal-500' },
     { name: 'Total Revenue', value: `₹${analytics.totalRevenue.toLocaleString()}`, icon: DollarSign, color: 'from-amber-500 to-orange-500' },
-    { name: 'Growth Rate', value: '+12%', icon: TrendingUp, color: 'from-purple-500 to-pink-500' },
+    { name: 'Pending Approvals', value: pendingApprovalCount, icon: TrendingUp, color: 'from-cyan-500 to-blue-500' },
   ];
 
-  return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 flex flex-col md:flex-row font-sans transition-colors duration-200">
+  const activeMenuLabel = menuItems.find(m => m.id === activeTab)?.label || 'Overview';
 
-      {/* Sidebar Desktop */}
-      <aside className="hidden md:flex flex-col w-72 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-r border-slate-200/50 dark:border-slate-800/50 fixed h-full z-10">
-        <div className="p-6 border-b border-slate-200/50 dark:border-slate-800/50 flex items-center space-x-3">
-          <div className="relative group">
-            <div className="absolute -inset-0.5 bg-gradient-to-tr from-indigo-600 via-purple-600 to-pink-500 rounded-full blur opacity-60 group-hover:opacity-100 transition duration-500 animate-tilt"></div>
-            <div className="relative h-12 w-12 bg-indigo-600 text-white rounded-full flex items-center justify-center font-extrabold text-xl shadow-inner border border-white/20">
+  if (state.isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 text-slate-600 dark:text-slate-300 font-medium">
+        Loading Admin Control Center...
+      </div>
+    );
+  }
+
+  if (!state.isAdmin) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-6 text-center">
+        <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl shadow-lg max-w-md w-full border border-slate-200 dark:border-slate-700 space-y-4">
+          <Shield className="h-12 w-12 text-rose-500 mx-auto" />
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Administrator Access Only</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Only administrators can view and approve platform users, rentals, guides, and shacks.</p>
+          <button onClick={() => navigate('/login')} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-xl transition">
+            Go to Login
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+
+        {/* Mobile Tab Switcher */}
+        <div className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between shadow-sm">
+          <div className="flex items-center space-x-3">
+            <div className="h-10 w-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-bold text-base">
               {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'A'}
             </div>
+            <div>
+              <h1 className="font-bold text-slate-900 dark:text-white text-sm">{state.profile?.full_name || 'Admin Hub'}</h1>
+              <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{activeMenuLabel}</p>
+            </div>
           </div>
-          <div className="overflow-hidden">
-            <h2 className="font-bold text-slate-950 dark:text-white truncate max-w-[160px] leading-tight">{state.profile?.full_name || 'Admin'}</h2>
-            <span className="text-xs text-indigo-650 dark:text-indigo-400 font-semibold uppercase tracking-wider">System Director</span>
-          </div>
-        </div>
-
-        <nav className="flex-1 px-4 py-6 space-y-1.5 overflow-y-auto">
-          {menuItems.map((item) => (
-            <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-          ))}
-        </nav>
-
-        <div className="p-4 border-t border-slate-200/50 dark:border-slate-800/50 space-y-2">
           <button
-            onClick={() => navigate('/vendor/portal')}
-            className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 mb-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-bold text-xs hover:bg-emerald-100 dark:hover:bg-emerald-900/40 transition-all border border-emerald-500/20"
+            onClick={() => setMenuOpen(!menuOpen)}
+            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-600 transition-colors"
+            aria-label="Toggle admin menu"
           >
-            <Shield size={15} className="text-emerald-500" />
-            <span>Vendor & Shack Portal</span>
-          </button>
-          <button
-            onClick={() => navigate('/')}
-            className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 font-bold text-xs hover:bg-slate-200 dark:hover:bg-slate-800 transition-all border border-slate-200 dark:border-slate-700"
-          >
-            <MapPin size={15} className="text-indigo-500" />
-            <span>Go to Live Website</span>
-          </button>
-          <button
-            onClick={async () => { await signOut(); navigate('/login'); }}
-            className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl border border-transparent text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 transition-all active:scale-[0.98]"
-          >
-            <Power size={15} />
-            <span>Log Out Account</span>
+            {menuOpen ? <X size={20} /> : <Menu size={20} />}
           </button>
         </div>
-      </aside>
 
-      {/* Mobile Header */}
-      <header className="md:hidden bg-white/90 dark:bg-slate-900/90 backdrop-blur-md px-6 py-4 border-b border-slate-200/50 dark:border-slate-800/50 flex justify-between items-center sticky top-0 z-20 transition-all">
-        <div className="flex items-center space-x-2">
-          <div className="h-8 w-8 bg-indigo-650 text-white rounded-full flex items-center justify-center font-bold text-sm">
-            {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'A'}
-          </div>
-          <h1 className="font-bold text-slate-900 dark:text-white leading-tight">Admin System</h1>
-        </div>
-        <button
-          onClick={() => setMenuOpen(!menuOpen)}
-          className="p-2 text-slate-600 dark:text-slate-400 hover:text-indigo-500 transition-colors"
-        >
-          {menuOpen ? <X size={24} /> : <Menu size={24} />}
-        </button>
-      </header>
+        <AnimatePresence>
+          {menuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md"
+            >
+              <nav className="p-3 space-y-1">
+                {menuItems.map((item) => (
+                  <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+                ))}
+                <hr className="my-2 border-slate-200 dark:border-slate-700" />
+                <button
+                  onClick={async () => { await signOut(); navigate('/login'); }}
+                  className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
+                >
+                  <Power size={18} />
+                  <span>Sign Out</span>
+                </button>
+              </nav>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-      {/* Mobile Menu Dropdown */}
-      <AnimatePresence>
-        {menuOpen && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="md:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 overflow-hidden sticky top-[65px] z-20 shadow-lg"
-          >
-            <nav className="p-4 space-y-1">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Desktop Sidebar Card (Matching User Dashboard) */}
+          <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
+            <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center space-x-3.5">
+              <div className="h-12 w-12 rounded-full bg-white/20 border-2 border-white/60 text-white flex items-center justify-center font-bold text-lg shrink-0">
+                {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'A'}
+              </div>
+              <div className="min-w-0">
+                <h2 className="font-bold text-white truncate text-base leading-tight">
+                  {state.profile?.full_name || 'System Administrator'}
+                </h2>
+                <span className="inline-block mt-1 text-[11px] bg-white/20 text-blue-50 px-2 py-0.5 rounded-full font-semibold tracking-wide">
+                  Platform Admin
+                </span>
+              </div>
+            </div>
+
+            <nav className="p-3 space-y-1 max-h-[58vh] overflow-y-auto">
               {menuItems.map((item) => (
                 <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
               ))}
-              <hr className="my-3 border-slate-200 dark:border-slate-800" />
-              <button
-                onClick={() => navigate('/')}
-                className="w-full flex items-center space-x-3 px-5 py-3 rounded-xl text-slate-700 dark:text-slate-300 text-sm font-medium hover:bg-slate-100"
-              >
-                <MapPin size={20} className="text-indigo-500" />
-                <span>Live Website</span>
-              </button>
+            </nav>
+
+            <div className="p-3 border-t border-slate-200 dark:border-slate-700 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
               <button
                 onClick={async () => { await signOut(); navigate('/login'); }}
-                className="w-full flex items-center space-x-3 px-5 py-3 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-medium hover:bg-rose-50"
+                className="w-full flex items-center justify-center space-x-2 py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
               >
-                <Power size={20} />
-                <span>Log Out</span>
+                <Power size={15} />
+                <span>Sign Out</span>
               </button>
-            </nav>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            </div>
+          </aside>
 
-      {/* Main Workspace Frame */}
-      <div className="flex-1 md:ml-72 flex flex-col min-h-screen">
-
-        {/* Desk Header Bar */}
-        <header className="bg-white/50 dark:bg-slate-900/30 px-8 py-5 hidden md:flex justify-between items-center border-b border-slate-200/30 dark:border-slate-800/10">
-          <div>
-            <h1 className="text-xl font-extrabold text-slate-900 dark:text-white capitalize flex items-center gap-2">
-              <span>{activeTab === 'bookings' ? 'Bookings & Orders' : activeTab === 'guides' ? 'Guides & Verification' : activeTab}</span>
-              <Sparkles size={16} className="text-indigo-500 animate-pulse" />
-            </h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Control panel system monitoring platform workspace.</p>
-          </div>
-          <div className="flex items-center space-x-3">
-            {activeTab === 'bookings' && (
-              <button onClick={handleExport} className="flex items-center space-x-2 bg-indigo-50 hover:bg-indigo-100 dark:bg-indigo-950/20 text-indigo-700 dark:text-indigo-400 px-4.5 py-2 rounded-2xl transition text-xs font-bold">
-                <FileDown size={14} />
-                <span>Export Bookings</span>
-              </button>
-            )}
-            <button onClick={() => setShowAddTour(true)} className="flex items-center space-x-2 bg-indigo-650 hover:bg-indigo-700 text-white px-4.5 py-2 rounded-2xl transition text-xs font-bold shadow-md shadow-indigo-600/10 active:scale-98">
-              <Plus size={14} />
-              <span>Create New Tour</span>
-            </button>
-          </div>
-        </header>
-
-        <main className="flex-1 p-6 md:p-8 space-y-8 overflow-y-auto max-w-7xl w-full mx-auto">
+          {/* Main Content Area */}
+          <div className="lg:col-span-9 space-y-6 min-w-0">
+            {/* Section Title Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 px-6 py-4 shadow-sm">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>{activeMenuLabel}</span>
+                  <Sparkles size={18} className="text-blue-600 dark:text-blue-400" />
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
+                  Sushegaad GOA control center for bookings, Razorpay receipts, guides, and shacks.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                {activeTab === 'bookings' && (
+                  <button
+                    onClick={handleExport}
+                    className="flex items-center space-x-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 px-4 py-2 rounded-xl transition text-xs font-bold"
+                  >
+                    <FileDown size={15} />
+                    <span>Export Bookings</span>
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowAddTour(true)}
+                  className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl transition text-xs font-bold shadow-sm"
+                >
+                  <Plus size={15} />
+                  <span>Create New Tour</span>
+                </button>
+              </div>
+            </div>
 
           <AnimatePresence mode="wait">
             {activeTab === 'overview' && (
@@ -650,9 +706,48 @@ const AdminDashboard: React.FC = () => {
                 initial={{ opacity: 0, y: 15 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -15 }}
-                transition={{ duration: 0.3 }}
-                className="space-y-8"
+                transition={{ duration: 0.25 }}
+                className="space-y-6"
               >
+                {/* Admin Welcome Banner */}
+                <div className="relative overflow-hidden rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 text-white shadow-md border border-blue-500/20">
+                  <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 opacity-15 pointer-events-none">
+                    <Sparkles size={200} />
+                  </div>
+                  <div className="relative z-10 flex flex-col justify-between space-y-4">
+                    <div>
+                      <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 text-blue-50 px-3 py-1 rounded-full mb-3">
+                        Sushegaad GOA Control Hub
+                      </span>
+                      <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight leading-tight text-white">
+                        Hello, {state.profile?.full_name || 'System Administrator'}!
+                      </h2>
+                      <p className="text-blue-50 text-sm mt-2 max-w-2xl leading-relaxed">
+                        Monitor live bookings, Razorpay transactions, local guide verifications, and beach shack &amp; rental approvals from one place.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-3 pt-1">
+                      <button
+                        onClick={() => setShowAddTour(true)}
+                        className="px-5 py-2.5 bg-white text-blue-700 hover:bg-blue-50 text-xs sm:text-sm font-bold rounded-xl transition shadow-sm"
+                      >
+                        + Create New Tour
+                      </button>
+                      <button
+                        onClick={() => setActiveTab('payments')}
+                        className="px-5 py-2.5 bg-blue-900/35 hover:bg-blue-900/55 text-white text-xs sm:text-sm font-bold rounded-xl transition border border-white/30"
+                      >
+                        Payments &amp; Receipts
+                      </button>
+                      <button
+                        onClick={() => setActiveTab('bookings')}
+                        className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl transition shadow-sm"
+                      >
+                        Manage Bookings
+                      </button>
+                    </div>
+                  </div>
+                </div>
                 {/* Stats Dashboard Grid */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
                   {stats.map((stat, idx) => (
@@ -665,7 +760,7 @@ const AdminDashboard: React.FC = () => {
                     >
                       <div className="space-y-1">
                         <p className="text-xs font-semibold text-slate-400 uppercase tracking-wider">{stat.name}</p>
-                        <h3 className="text-2xl font-black text-slate-850 dark:text-white leading-tight">{stat.value}</h3>
+                        <h3 className="text-2xl font-black text-slate-800 dark:text-white leading-tight">{stat.value}</h3>
                       </div>
                       <div className={`bg-gradient-to-tr ${stat.color} p-3.5 rounded-2xl text-white shadow-md`}>
                         <stat.icon size={20} />
@@ -679,17 +774,17 @@ const AdminDashboard: React.FC = () => {
                   {/* Recent Bookings Box */}
                   <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/80 p-6 shadow-sm space-y-6">
                     <div className="flex justify-between items-center">
-                      <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">Recent Orders Feed</h3>
-                      <button onClick={() => setActiveTab('bookings')} className="text-xs font-bold text-indigo-650 hover:underline flex items-center gap-0.5">
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Recent Orders Feed</h3>
+                      <button onClick={() => setActiveTab('bookings')} className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-0.5">
                         <span>All Bookings</span>
                         <ArrowUpRight size={14} />
                       </button>
                     </div>
                     <div className="space-y-3.5">
                       {bookings.slice(0, 5).map((booking) => (
-                        <div key={booking.id} className="flex justify-between items-center p-3.5 bg-slate-50 dark:bg-slate-850/40 border border-slate-200/20 rounded-2xl hover:bg-slate-100/50 transition">
+                        <div key={booking.id} className="flex justify-between items-center p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/20 rounded-2xl hover:bg-slate-100/50 transition">
                           <div>
-                            <p className="font-extrabold text-xs text-slate-850 dark:text-white">{booking.user_profiles?.full_name || 'Client'}</p>
+                            <p className="font-extrabold text-xs text-slate-800 dark:text-white">{booking.user_profiles?.full_name || 'Client'}</p>
                             <p className="text-[10px] text-slate-400 mt-0.5 truncate max-w-[200px]">{booking.tours?.title || 'Unknown Tour'}</p>
                           </div>
                           <span className={`text-[9px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full 
@@ -707,21 +802,21 @@ const AdminDashboard: React.FC = () => {
                   {/* New Users Box */}
                   <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/80 p-6 shadow-sm space-y-6">
                     <div className="flex justify-between items-center">
-                      <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">New Users Joined</h3>
-                      <button onClick={() => setActiveTab('users')} className="text-xs font-bold text-indigo-650 hover:underline flex items-center gap-0.5">
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">New Users Joined</h3>
+                      <button onClick={() => setActiveTab('users')} className="text-xs font-bold text-blue-600 hover:underline flex items-center gap-0.5">
                         <span>User Directory</span>
                         <ArrowUpRight size={14} />
                       </button>
                     </div>
                     <div className="space-y-3.5">
                       {users.slice(0, 5).map((user) => (
-                        <div key={user.id} className="flex justify-between items-center p-3.5 bg-slate-50 dark:bg-slate-850/40 border border-slate-200/20 rounded-2xl hover:bg-slate-100/50 transition">
+                        <div key={user.id} className="flex justify-between items-center p-3.5 bg-slate-50 dark:bg-slate-800/40 border border-slate-200/20 rounded-2xl hover:bg-slate-100/50 transition">
                           <div className="flex items-center space-x-3">
-                            <div className="w-8 h-8 bg-indigo-50 text-indigo-600 rounded-full flex items-center justify-center font-bold text-xs">
+                            <div className="w-8 h-8 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center font-bold text-xs">
                               {user.full_name.charAt(0).toUpperCase()}
                             </div>
                             <div>
-                              <p className="font-extrabold text-xs text-slate-850 dark:text-white">{user.full_name}</p>
+                              <p className="font-extrabold text-xs text-slate-800 dark:text-white">{user.full_name}</p>
                               <p className="text-[10px] text-slate-400 mt-0.5">{user.email}</p>
                             </div>
                           </div>
@@ -745,11 +840,11 @@ const AdminDashboard: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden"
               >
                 <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">User Account Directory</h3>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">User Account Directory</h3>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
-                    <thead className="bg-slate-55/30 dark:bg-slate-850/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                       <tr>
                         {['User Profile', 'Email Address', 'Privilege', 'Joined', 'Bookings', 'Workspace'].map(h => (
                           <th key={h} className="px-6 py-4">{h}</th>
@@ -758,9 +853,9 @@ const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
                       {users.map((user) => (
-                        <tr key={user.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-850/20 transition">
-                          <td className="px-6 py-4 font-extrabold text-slate-850 dark:text-white flex items-center space-x-3">
-                            <div className="w-8 h-8 bg-indigo-50 text-indigo-650 rounded-full flex items-center justify-center font-bold text-xs">
+                        <tr key={user.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/20 transition">
+                          <td className="px-6 py-4 font-extrabold text-slate-800 dark:text-white flex items-center space-x-3">
+                            <div className="w-8 h-8 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center font-bold text-xs">
                               {user.full_name.charAt(0).toUpperCase()}
                             </div>
                             <span>{user.full_name}</span>
@@ -772,10 +867,10 @@ const AdminDashboard: React.FC = () => {
                               {user.role || 'user'}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-slate-450">{new Date(user.created_at).toLocaleDateString()}</td>
-                          <td className="px-6 py-4 text-slate-850 dark:text-slate-200">{user.customer_data?.total_bookings || 0}</td>
+                          <td className="px-6 py-4 text-slate-400">{new Date(user.created_at).toLocaleDateString()}</td>
+                          <td className="px-6 py-4 text-slate-800 dark:text-slate-200">{user.customer_data?.total_bookings || 0}</td>
                           <td className="px-6 py-4 text-slate-400 space-x-3">
-                            <button onClick={() => setSelectedUser(user)} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-indigo-600 transition"><Eye size={15} /></button>
+                            <button onClick={() => setSelectedUser(user)} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-blue-600 transition"><Eye size={15} /></button>
                             <button onClick={() => handleDeleteUser(user.id)} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-rose-600 transition"><Trash2 size={15} /></button>
                           </td>
                         </tr>
@@ -797,7 +892,7 @@ const AdminDashboard: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden"
               >
                 <div className="p-6 border-b border-slate-100 dark:border-slate-800 space-y-4">
-                  <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">Booking Management</h3>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Booking Management</h3>
 
                   {/* Filters Row */}
                   <div className="flex flex-col lg:flex-row gap-4 justify-between items-start lg:items-center pt-2">
@@ -807,7 +902,7 @@ const AdminDashboard: React.FC = () => {
                       <input
                         type="text"
                         placeholder="Search by customer, tour, date, guide..."
-                        className="pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none w-full text-xs font-semibold rounded-xl"
+                        className="pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none w-full text-xs font-semibold rounded-xl"
                         value={bookingSearch}
                         onChange={(e) => setBookingSearch(e.target.value)}
                       />
@@ -834,7 +929,7 @@ const AdminDashboard: React.FC = () => {
 
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
-                    <thead className="bg-slate-55/30 dark:bg-slate-850/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                       <tr>
                         {['ID', 'Customer', 'Tour', 'Booking Date', 'Amount Paid', 'Status Badge', 'Guide Assignment'].map(h => (
                           <th key={h} className="px-6 py-4">{h}</th>
@@ -843,11 +938,11 @@ const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
                       {filteredBookings.map((booking) => (
-                        <tr key={booking.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/20 transition">
+                        <tr key={booking.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
                           <td className="px-6 py-4 font-bold text-slate-900 dark:text-white">#{booking.id.toString().slice(0, 8)}</td>
-                          <td className="px-6 py-4 text-slate-850 dark:text-slate-200">{booking.user_profiles?.full_name || 'Deleted User'}</td>
+                          <td className="px-6 py-4 text-slate-800 dark:text-slate-200">{booking.user_profiles?.full_name || 'Deleted User'}</td>
                           <td className="px-6 py-4 text-slate-500 max-w-[200px] truncate">{booking.tours?.title || 'Deleted Tour'}</td>
-                          <td className="px-6 py-4 text-slate-450">{new Date(booking.booking_date).toLocaleDateString()}</td>
+                          <td className="px-6 py-4 text-slate-400">{new Date(booking.booking_date).toLocaleDateString()}</td>
                           <td className="px-6 py-4 font-black text-slate-900 dark:text-white">₹{booking.total_price}</td>
                           <td className="px-6 py-4">
                             <span className={`px-2.5 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider
@@ -917,11 +1012,11 @@ const AdminDashboard: React.FC = () => {
                   <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800 shadow-sm flex items-center justify-between">
                     <div>
                       <p className="text-xs text-slate-400 font-bold uppercase tracking-wider">Active Bookings</p>
-                      <p className="text-2xl font-black text-indigo-600 dark:text-indigo-400 mt-1">
+                      <p className="text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
                         {rentalBookings.filter(r => r.status !== 'Completed' && r.status !== 'Cancelled').length}
                       </p>
                     </div>
-                    <div className="p-3.5 rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
+                    <div className="p-3.5 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400">
                       <TrendingUp className="h-6 w-6" />
                     </div>
                   </div>
@@ -931,7 +1026,7 @@ const AdminDashboard: React.FC = () => {
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800 shadow-sm overflow-hidden">
                   <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                     <div>
-                      <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">
                         Commercial Scooter & Vehicle Rental Orders
                       </h3>
                       <p className="text-xs text-slate-400 mt-0.5">Real-time payment records, customer details & vehicle status</p>
@@ -942,7 +1037,7 @@ const AdminDashboard: React.FC = () => {
                       <input
                         type="text"
                         placeholder="Search by customer, vehicle, license, phone..."
-                        className="pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 focus:ring-2 focus:ring-indigo-500 focus:border-transparent outline-none w-full text-xs font-semibold rounded-xl"
+                        className="pl-10 pr-4 py-2 border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none w-full text-xs font-semibold rounded-xl"
                         value={rentalSearch}
                         onChange={(e) => setRentalSearch(e.target.value)}
                       />
@@ -988,7 +1083,7 @@ const AdminDashboard: React.FC = () => {
                               <td className="px-6 py-4">
                                 <div className="font-extrabold text-slate-900 dark:text-white">{r.customer_name}</div>
                                 <div className="text-[11px] text-slate-400">{r.customer_phone}</div>
-                                <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono mt-0.5">
+                                <div className="text-[10px] text-blue-600 dark:text-blue-400 font-mono mt-0.5">
                                   DL: {r.driving_license}
                                 </div>
                               </td>
@@ -1046,6 +1141,53 @@ const AdminDashboard: React.FC = () => {
                     )}
                   </div>
                 </div>
+
+                {/* Live Partner Fleet Vehicles Oversight */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden">
+                  <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                        Live Partner Fleet Vehicles ({rentalVehicles.length})
+                      </h3>
+                      <p className="text-xs text-slate-400 mt-0.5">Cars and scooters added in real time by Rental Partners</p>
+                    </div>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
+                      <thead className="bg-slate-50 dark:bg-slate-950 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                        <tr>
+                          <th className="px-6 py-4">Vehicle Name</th>
+                          <th className="px-6 py-4">Category</th>
+                          <th className="px-6 py-4">Pickup Hub</th>
+                          <th className="px-6 py-4">Daily Rate</th>
+                          <th className="px-6 py-4">Live Status</th>
+                        </tr>
+                      </thead>
+                      <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
+                        {rentalVehicles.map((v) => (
+                          <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20">
+                            <td className="px-6 py-4 font-extrabold text-slate-900 dark:text-white">{v.name}</td>
+                            <td className="px-6 py-4 text-slate-600 dark:text-slate-300">{v.categoryLabel}</td>
+                            <td className="px-6 py-4 text-slate-600 dark:text-slate-300">{v.hub}</td>
+                            <td className="px-6 py-4 font-bold text-blue-600 dark:text-blue-400">₹{Number(v.dailyPrice || 0).toLocaleString('en-IN')}/day</td>
+                            <td className="px-6 py-4">
+                              <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                                v.status === 'Available' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+                              }`}>
+                                {v.status}
+                              </span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                    {rentalVehicles.length === 0 && (
+                      <div className="p-8 text-center text-slate-400 text-xs font-semibold">
+                        No custom fleet vehicles added by Rental Partners yet.
+                      </div>
+                    )}
+                  </div>
+                </div>
               </motion.div>
             )}
 
@@ -1098,7 +1240,7 @@ const AdminDashboard: React.FC = () => {
                 {/* Table View */}
                 <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden">
                   <div className="p-6 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                    <h3 className="text-xs font-bold text-slate-850 dark:text-white uppercase tracking-wider">All Partner Business Accounts</h3>
+                    <h3 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">All Partner Business Accounts</h3>
                     <span className="text-xs text-slate-400 font-semibold">{vendorListings.length} Registered Businesses</span>
                   </div>
 
@@ -1117,7 +1259,7 @@ const AdminDashboard: React.FC = () => {
                       </thead>
                       <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
                         {vendorListings.map((v) => (
-                          <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/20 transition">
+                          <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
                             <td className="px-6 py-4 font-black text-slate-900 dark:text-white">
                               {v.title}
                             </td>
@@ -1136,7 +1278,7 @@ const AdminDashboard: React.FC = () => {
                                 <span>{v.location}</span>
                               </span>
                             </td>
-                            <td className="px-6 py-4 font-mono text-xs font-bold text-indigo-600 dark:text-indigo-400">
+                            <td className="px-6 py-4 font-mono text-xs font-bold text-blue-600 dark:text-blue-400">
                               {v.licenseNumber || 'GOA-TSM-2026-REG'}
                             </td>
                             <td className="px-6 py-4">
@@ -1147,7 +1289,7 @@ const AdminDashboard: React.FC = () => {
                                     : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-500/30'
                                 }`}
                               >
-                                {v.status === 'Pending Review' ? '⏳ Pending Approval' : '✅ Active Live'}
+                                {v.status === 'Pending Review' ? 'Pending Approval' : 'Active Live'}
                               </span>
                             </td>
                             <td className="px-6 py-4 space-x-2">
@@ -1155,7 +1297,7 @@ const AdminDashboard: React.FC = () => {
                                 onClick={() => setSelectedVendorModal(v)}
                                 className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-200 transition text-[11px] font-bold"
                               >
-                                Inspect All Details 📄
+                                Inspect All Details
                               </button>
                               {v.status === 'Pending Review' ? (
                                 <button
@@ -1212,7 +1354,7 @@ const AdminDashboard: React.FC = () => {
                         </div>
                         <div className="flex justify-between border-b pb-2 border-slate-200/50 dark:border-slate-700">
                           <span className="text-slate-400">Contact Email:</span>
-                          <span className="font-bold text-indigo-600 dark:text-indigo-400">{selectedVendorModal.email || 'partner@shackgoa.com'}</span>
+                          <span className="font-bold text-blue-600 dark:text-blue-400">{selectedVendorModal.email || 'partner@shackgoa.com'}</span>
                         </div>
                         <div className="flex justify-between border-b pb-2 border-slate-200/50 dark:border-slate-700">
                           <span className="text-slate-400">Phone / WhatsApp:</span>
@@ -1236,25 +1378,25 @@ const AdminDashboard: React.FC = () => {
                           <span className="font-bold text-slate-800 dark:text-slate-200 block mb-2">Uploaded Verification Documents:</span>
                           <div className="space-y-1.5 font-sans">
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">📄 Tourism / Shack License:</span>
-                              <span className="font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                              <span className="text-slate-500">Tourism / Shack License:</span>
+                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
                                 {selectedVendorModal.documents?.shackLicenseDoc || 'Goa_Tourism_License_Verified.pdf'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">🍕 FSSAI Food Safety Cert:</span>
+                              <span className="text-slate-500">FSSAI Food Safety Cert:</span>
                               <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
                                 {selectedVendorModal.documents?.fssaiCertDoc || 'FSSAI_Food_Registration.pdf'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">🆔 Owner Govt Aadhaar / ID:</span>
+                              <span className="text-slate-500">Owner Govt Aadhaar / ID:</span>
                               <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
                                 {selectedVendorModal.documents?.ownerIdDoc || 'Owner_Govt_Aadhaar_ID.pdf'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">📸 Front Shack / Menu Photo:</span>
+                              <span className="text-slate-500">Front Shack / Menu Photo:</span>
                               <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
                                 {selectedVendorModal.documents?.frontPhotoDoc || 'Shack_Front_Entrance.jpg'}
                               </span>
@@ -1272,7 +1414,7 @@ const AdminDashboard: React.FC = () => {
                             }}
                             className="flex-1 bg-emerald-600 text-white font-bold py-3 rounded-2xl shadow hover:bg-emerald-700 transition"
                           >
-                            Approve & Publish to Website ✅
+                            Approve & Publish to Website
                           </button>
                         ) : (
                           <button
@@ -1369,7 +1511,7 @@ const AdminDashboard: React.FC = () => {
                           type="submit"
                           className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3 rounded-2xl shadow transition text-xs mt-2"
                         >
-                          Publish Live to Sushegaad GOA ✅
+                          Publish Live to Sushegaad GOA
                         </button>
                       </form>
                     </div>
@@ -1388,11 +1530,11 @@ const AdminDashboard: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden"
               >
                 <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">Incoming Support Messages</h3>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Incoming Support Messages</h3>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
-                    <thead className="bg-slate-55/30 dark:bg-slate-850/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                       <tr>
                         {['Date', 'Sender Name', 'Email Address', 'Phone Call', 'Subject Line', 'Message Description', 'Actions'].map(h => (
                           <th key={h} className="px-6 py-4">{h}</th>
@@ -1401,14 +1543,15 @@ const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
                       {messages.map((msg) => (
-                        <tr key={msg.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/20 transition">
-                          <td className="px-6 py-4 text-slate-450">{new Date(msg.created_at).toLocaleDateString()}</td>
+                        <tr key={msg.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
+                          <td className="px-6 py-4 text-slate-400">{new Date(msg.created_at).toLocaleDateString()}</td>
                           <td className="px-6 py-4 font-bold text-slate-900 dark:text-white">{msg.name}</td>
-                          <td className="px-6 py-4 text-indigo-600 dark:text-indigo-400 font-bold">{msg.email}</td>
-                          <td className="px-6 py-4 text-slate-550">{msg.phone || '-'}</td>
+                          <td className="px-6 py-4 text-blue-600 dark:text-blue-400 font-bold">{msg.email}</td>
+                          <td className="px-6 py-4 text-slate-500">{msg.phone || '-'}</td>
                           <td className="px-6 py-4 font-extrabold text-slate-800 dark:text-white max-w-[120px] truncate">{msg.subject}</td>
                           <td className="px-6 py-4 text-slate-500 max-w-sm truncate">{msg.message}</td>
-                          <td className="px-6 py-4">
+                          <td className="px-6 py-4 flex items-center gap-1">
+                            <button onClick={() => setSelectedMessage(msg)} title="View Full Message / Itinerary" className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-blue-600 transition"><Eye size={15} /></button>
                             <button onClick={() => handleDeleteMessage(msg.id)} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-rose-600 transition"><Trash2 size={15} /></button>
                           </td>
                         </tr>
@@ -1417,6 +1560,114 @@ const AdminDashboard: React.FC = () => {
                   </table>
                 </div>
                 {messages.length === 0 && <div className="p-8 text-center text-slate-400 font-semibold">No messages found.</div>}
+              </motion.div>
+            )}
+
+            {activeTab === 'payments' && (
+              <motion.div
+                key="payments"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.3 }}
+                className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden"
+              >
+                <div className="p-6 border-b border-slate-100 dark:border-slate-800 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">
+                        All Customer Payments (Marketplace, Bundles, Culinary, Tours, Rentals)
+                      </h3>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Total Recorded: ₹{adminPayments.reduce((s, p) => s + Number(p.amount || 0), 0).toLocaleString('en-IN')} across {adminPayments.length} transaction(s)
+                      </p>
+                    </div>
+                    <input
+                      type="text"
+                      value={paymentSearch}
+                      onChange={(e) => setPaymentSearch(e.target.value)}
+                      placeholder="Search buyer, ref, Razorpay ID..."
+                      className="px-3.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 outline-none w-64"
+                    />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[
+                      { id: 'all', label: 'All' },
+                      { id: 'marketplace', label: 'Marketplace' },
+                      { id: 'bundle', label: 'Bundle Builder' },
+                      { id: 'culinary', label: 'Culinary Dining' },
+                      { id: 'tour', label: 'Tours' },
+                      { id: 'rental', label: 'Rentals' }
+                    ].map(cat => (
+                      <button
+                        key={cat.id}
+                        onClick={() => setPaymentCategoryFilter(cat.id)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                          paymentCategoryFilter === cat.id
+                            ? 'bg-blue-600 text-white'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        {cat.label} ({cat.id === 'all' ? adminPayments.length : adminPayments.filter(p => p.category === cat.id).length})
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
+                    <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                      <tr>
+                        {['Date', 'Ref / Razorpay ID', 'Section', 'Item / Package', 'Customer', 'Amount', 'Status', 'Receipt'].map(h => (
+                          <th key={h} className="px-5 py-4">{h}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
+                      {adminPayments
+                        .filter(p => paymentCategoryFilter === 'all' || p.category === paymentCategoryFilter)
+                        .filter(p => {
+                          const q = paymentSearch.toLowerCase();
+                          return !q ||
+                            (p.customer_name || '').toLowerCase().includes(q) ||
+                            (p.customer_email || '').toLowerCase().includes(q) ||
+                            (p.payment_ref || '').toLowerCase().includes(q) ||
+                            (p.razorpay_payment_id || '').toLowerCase().includes(q) ||
+                            (p.title || '').toLowerCase().includes(q);
+                        })
+                        .map(p => {
+                          const meta = PAYMENT_CATEGORY_META[p.category] || PAYMENT_CATEGORY_META.other;
+                          return (
+                            <tr key={p.payment_ref} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
+                              <td className="px-5 py-4 text-slate-400 whitespace-nowrap">{new Date(p.created_at).toLocaleDateString('en-IN')}</td>
+                              <td className="px-5 py-4 font-mono text-[11px]">
+                                <div className="font-bold text-slate-900 dark:text-white">{p.payment_ref}</div>
+                                <div className="text-slate-400">{p.razorpay_payment_id || 'Pending'}</div>
+                              </td>
+                              <td className="px-5 py-4">
+                                <span className={`px-2.5 py-1 rounded-full text-[10px] font-bold whitespace-nowrap ${meta.badgeClass}`}>
+                                  {getCategoryLabel(p.category)}
+                                </span>
+                              </td>
+                              <td className="px-5 py-4 max-w-[200px] truncate text-slate-800 dark:text-slate-200">{p.title}</td>
+                              <td className="px-5 py-4">
+                                <div className="font-bold text-slate-900 dark:text-white">{p.customer_name}</div>
+                                <div className="text-[11px] text-slate-400">{p.customer_email}</div>
+                              </td>
+                              <td className="px-5 py-4 font-black text-emerald-600">₹{Number(p.amount || 0).toLocaleString('en-IN')}</td>
+                              <td className="px-5 py-4">
+                                <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-bold">{p.status}</span>
+                              </td>
+                              <td className="px-5 py-4 flex items-center gap-1">
+                                <button onClick={() => downloadPaymentReceiptTxt(p)} title="Download Receipt (.txt)" className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-300"><FileDown size={15} /></button>
+                                <button onClick={() => printPaymentReceiptPdf(p)} title="Print / PDF Receipt" className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-blue-600"><Printer size={15} /></button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                    </tbody>
+                  </table>
+                </div>
+                {adminPayments.length === 0 && <div className="p-8 text-center text-slate-400 font-semibold">No payment transactions recorded yet.</div>}
               </motion.div>
             )}
 
@@ -1430,11 +1681,11 @@ const AdminDashboard: React.FC = () => {
                 className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 shadow-sm overflow-hidden"
               >
                 <div className="p-6 border-b border-slate-100 dark:border-slate-800">
-                  <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">User Reviews Moderation</h3>
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">User Reviews Moderation</h3>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
-                    <thead className="bg-slate-55/30 dark:bg-slate-850/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+                    <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
                       <tr>
                         {['Date', 'Tour Title', 'User Name', 'Rating Rating', 'Comment details', 'Actions'].map(h => (
                           <th key={h} className="px-6 py-4">{h}</th>
@@ -1443,10 +1694,10 @@ const AdminDashboard: React.FC = () => {
                     </thead>
                     <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-xs font-semibold">
                       {reviews.map((rev) => (
-                        <tr key={rev.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/20 transition">
-                          <td className="px-6 py-4 text-slate-450">{new Date(rev.created_at).toLocaleDateString()}</td>
+                        <tr key={rev.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
+                          <td className="px-6 py-4 text-slate-400">{new Date(rev.created_at).toLocaleDateString()}</td>
                           <td className="px-6 py-4 font-bold text-slate-900 dark:text-white max-w-[150px] truncate">{rev.tour_title}</td>
-                          <td className="px-6 py-4 text-slate-550">{rev.user_name}</td>
+                          <td className="px-6 py-4 text-slate-500">{rev.user_name}</td>
                           <td className="px-6 py-4">
                             <div className="flex text-yellow-400 gap-0.5">
                               {[...Array(5)].map((_, i) => (
@@ -1454,7 +1705,7 @@ const AdminDashboard: React.FC = () => {
                               ))}
                             </div>
                           </td>
-                          <td className="px-6 py-4 text-slate-550 max-w-sm truncate">{rev.comment}</td>
+                          <td className="px-6 py-4 text-slate-500 max-w-sm truncate">{rev.comment}</td>
                           <td className="px-6 py-4">
                             <button onClick={() => handleDeleteReview(rev.id)} className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-rose-600 transition"><Trash2 size={15} /></button>
                           </td>
@@ -1491,8 +1742,8 @@ const AdminDashboard: React.FC = () => {
               </motion.div>
             )}
           </AnimatePresence>
-
-        </main>
+          </div>
+        </div>
       </div>
 
       {/* Add Tour Modal */}
@@ -1507,6 +1758,38 @@ const AdminDashboard: React.FC = () => {
 
       {/* User Details Modal */}
       {selectedUser && renderUserModal()}
+
+      {/* Inbound Message / Custom Itinerary Viewer Modal */}
+      {selectedMessage && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white dark:bg-slate-900 rounded-3xl max-w-2xl w-full max-h-[85vh] overflow-y-auto p-6 shadow-2xl relative border border-slate-200/20"
+          >
+            <button onClick={() => setSelectedMessage(null)} className="absolute top-4 right-4 p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition text-slate-400">
+              <X size={18} />
+            </button>
+            <div className="space-y-4">
+              <div>
+                <h3 className="text-xl font-extrabold text-slate-900 dark:text-white">{selectedMessage.subject}</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  From <strong>{selectedMessage.name}</strong> ({selectedMessage.email})
+                  {selectedMessage.phone ? ` • ${selectedMessage.phone}` : ''}
+                </p>
+              </div>
+              <pre className="whitespace-pre-wrap font-sans text-sm text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-slate-950 p-4 rounded-2xl border border-slate-200/60 dark:border-slate-800 max-h-[55vh] overflow-y-auto">
+                {selectedMessage.message}
+              </pre>
+              <div className="flex justify-end">
+                <button onClick={() => setSelectedMessage(null)} className="px-5 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold rounded-xl hover:bg-slate-200 transition">
+                  Close
+                </button>
+              </div>
+            </div>
+          </motion.div>
+        </div>
+      )}
 
     </div>
   );
@@ -1533,18 +1816,18 @@ const AdminDashboard: React.FC = () => {
               <p className="text-[10px] text-slate-400 font-semibold uppercase mt-0.5">User Account Database ID: {selectedUser.id}</p>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4.5 bg-slate-50 dark:bg-slate-850/50 rounded-2xl border border-slate-200/20">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/20">
               <div className="space-y-3.5">
-                <h4 className="text-xs font-bold text-indigo-650 dark:text-indigo-400 uppercase tracking-wider">Profile Fields</h4>
+                <h4 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Profile Fields</h4>
                 <div className="space-y-2 text-xs">
                   <p><span className="text-slate-400 font-semibold">Name:</span> <strong className="text-slate-800 dark:text-slate-200 ml-1">{selectedUser.full_name}</strong></p>
                   <p><span className="text-slate-400 font-semibold">Email:</span> <strong className="text-slate-800 dark:text-slate-200 ml-1">{selectedUser.email}</strong></p>
-                  <p><span className="text-slate-400 font-semibold">Access Privilege:</span> <span className="ml-1 bg-slate-150 px-2 py-0.5 rounded text-[10px] font-bold capitalize">{selectedUser.role || 'user'}</span></p>
+                  <p><span className="text-slate-400 font-semibold">Access Privilege:</span> <span className="ml-1 bg-slate-200 px-2 py-0.5 rounded text-[10px] font-bold capitalize">{selectedUser.role || 'user'}</span></p>
                   <p><span className="text-slate-400 font-semibold">Registration Date:</span> <strong className="text-slate-800 dark:text-slate-200 ml-1">{new Date(selectedUser.created_at).toLocaleDateString()}</strong></p>
                 </div>
               </div>
               <div className="space-y-3.5 border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 pt-3.5 md:pt-0 md:pl-6">
-                <h4 className="text-xs font-bold text-indigo-650 dark:text-indigo-400 uppercase tracking-wider">Accounting Metrics</h4>
+                <h4 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Accounting Metrics</h4>
                 <div className="space-y-2 text-xs">
                   <p><span className="text-slate-400 font-semibold">Reservations Booked:</span> <strong className="text-slate-800 dark:text-slate-200 ml-1">{userBookings.length}</strong></p>
                   <p><span className="text-slate-400 font-semibold">Total Revenue Generated:</span> <strong className="text-emerald-500 ml-1">₹{userBookings.reduce((sum, b) => sum + Number(b.total_price), 0).toLocaleString()}</strong></p>
@@ -1553,11 +1836,11 @@ const AdminDashboard: React.FC = () => {
             </div>
 
             <div className="space-y-3">
-              <h4 className="text-xs font-bold text-slate-850 dark:text-white uppercase tracking-wider">Booking History list</h4>
+              <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">Booking History list</h4>
               {userBookings.length > 0 ? (
                 <div className="overflow-x-auto border border-slate-200/50 dark:border-slate-800/80 rounded-2xl">
                   <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-                    <thead className="bg-slate-50 dark:bg-slate-850/50 text-[10px] uppercase font-bold text-slate-400">
+                    <thead className="bg-slate-50 dark:bg-slate-800/50 text-[10px] uppercase font-bold text-slate-400">
                       <tr>
                         <th className="px-4 py-2.5">ID</th>
                         <th className="px-4 py-2.5">Tour title</th>
@@ -1566,10 +1849,10 @@ const AdminDashboard: React.FC = () => {
                         <th className="px-4 py-2.5">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-slate-600 dark:text-slate-350">
+                    <tbody className="bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800 text-slate-600 dark:text-slate-300">
                       {userBookings.map((b) => (
                         <tr key={b.id}>
-                          <td className="px-4 py-2.5 font-bold text-slate-850 dark:text-white">#{b.id.toString().slice(0, 8)}</td>
+                          <td className="px-4 py-2.5 font-bold text-slate-800 dark:text-white">#{b.id.toString().slice(0, 8)}</td>
                           <td className="px-4 py-2.5 truncate max-w-[150px]">{b.tours?.title || 'Unknown Tour'}</td>
                           <td className="px-4 py-2.5">{new Date(b.booking_date).toLocaleDateString()}</td>
                           <td className="px-4 py-2.5 font-bold text-slate-800 dark:text-slate-200">₹{b.total_price}</td>
@@ -1589,7 +1872,7 @@ const AdminDashboard: React.FC = () => {
             </div>
 
             <div className="flex justify-end pt-3 border-t border-slate-100 dark:border-slate-800">
-              <button onClick={() => setSelectedUser(null)} className="px-5 py-2 bg-slate-50 dark:bg-slate-850 text-slate-700 dark:text-slate-300 hover:bg-slate-100 hover:text-slate-900 text-xs font-bold rounded-xl transition">Close</button>
+              <button onClick={() => setSelectedUser(null)} className="px-5 py-2 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 hover:text-slate-900 text-xs font-bold rounded-xl transition">Close</button>
             </div>
           </div>
         </motion.div>
@@ -1645,7 +1928,7 @@ const BookingAssigner: React.FC<{ booking: any, guides: any[], bookings: any[], 
     return (
       <div className="flex items-center space-x-2">
         <span className="text-emerald-600 font-bold">{booking.guide.name}</span>
-        <button onClick={() => setIsEditing(true)} className="text-indigo-650 hover:underline text-[10px] font-bold">Edit</button>
+        <button onClick={() => setIsEditing(true)} className="text-blue-600 hover:underline text-[10px] font-bold">Edit</button>
       </div>
     );
   }
@@ -1669,7 +1952,7 @@ const BookingAssigner: React.FC<{ booking: any, guides: any[], bookings: any[], 
         })}
       </select>
       <div className="flex space-x-1">
-        <button onClick={handleAssign} disabled={!selectedGuide} className="bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1 rounded-xl text-[10px] font-bold disabled:opacity-50 transition active:scale-98">OK</button>
+        <button onClick={handleAssign} disabled={!selectedGuide} className="bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1 rounded-xl text-[10px] font-bold disabled:opacity-50 transition active:scale-95">OK</button>
         {isEditing && <button onClick={() => setIsEditing(false)} className="text-slate-400 text-xs px-1 hover:text-slate-600"><X size={14} /></button>}
       </div>
     </div>
@@ -1822,30 +2105,30 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
 
           {isLoadingDetails ? (
             <div className="flex justify-center items-center h-64">
-              <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-indigo-600"></div>
+              <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-blue-600"></div>
             </div>
           ) : (
             <div className="space-y-6">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4.5 bg-slate-50 dark:bg-slate-850/50 rounded-2xl border border-slate-200/20">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 p-4.5 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-200/20">
                 {/* Left Col: Info */}
                 <div className="space-y-3.5">
-                  <h3 className="text-xs font-bold text-indigo-650 dark:text-indigo-400 uppercase tracking-wider">Profile Information</h3>
-                  <div className="grid grid-cols-2 gap-4 text-xs font-semibold text-slate-600 dark:text-slate-350">
+                  <h3 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">Profile Information</h3>
+                  <div className="grid grid-cols-2 gap-4 text-xs font-semibold text-slate-600 dark:text-slate-300">
                     <div>
                       <p className="text-slate-400">Full Name</p>
-                      <p className="text-slate-850 dark:text-white font-extrabold mt-0.5">{profile.name}</p>
+                      <p className="text-slate-800 dark:text-white font-extrabold mt-0.5">{profile.name}</p>
                     </div>
                     <div>
                       <p className="text-slate-400">Email Address</p>
-                      <p className="text-slate-850 dark:text-white font-extrabold mt-0.5">{profile.email}</p>
+                      <p className="text-slate-800 dark:text-white font-extrabold mt-0.5">{profile.email}</p>
                     </div>
                     <div>
                       <p className="text-slate-400">Contact Number</p>
-                      <p className="text-slate-850 dark:text-white font-extrabold mt-0.5">{profile.contact}</p>
+                      <p className="text-slate-800 dark:text-white font-extrabold mt-0.5">{profile.contact}</p>
                     </div>
                     <div>
                       <p className="text-slate-400">WhatsApp Line</p>
-                      <p className="text-slate-850 dark:text-white font-extrabold mt-0.5">{profile.whatsapp_number || 'N/A'}</p>
+                      <p className="text-slate-800 dark:text-white font-extrabold mt-0.5">{profile.whatsapp_number || 'N/A'}</p>
                     </div>
                     <div>
                       <p className="text-slate-400">Verification Status</p>
@@ -1863,7 +2146,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
 
                 {/* Right Col: Documents */}
                 <div className="space-y-3.5 border-t md:border-t-0 md:border-l border-slate-100 dark:border-slate-800 pt-3.5 md:pt-0 md:pl-6">
-                  <h3 className="text-xs font-bold text-indigo-650 dark:text-indigo-400 uppercase tracking-wider">
+                  <h3 className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
                     {viewMode === 'profile' ? 'Guide Tourism License' : 'Submitted Credentials'}
                   </h3>
                   {visibleDocuments && visibleDocuments.length > 0 ? (
@@ -1871,14 +2154,14 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                       {visibleDocuments.map((doc: any) => (
                         <div key={doc.id} className="flex justify-between items-center p-3 bg-white dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/80 rounded-xl">
                           <div>
-                            <p className="font-extrabold text-xs capitalize text-slate-850 dark:text-white">{doc.document_type.replace('_', ' ')}</p>
+                            <p className="font-extrabold text-xs capitalize text-slate-800 dark:text-white">{doc.document_type.replace('_', ' ')}</p>
                             <p className="text-[10px] text-slate-400 mt-0.5">Uploaded: {new Date(doc.created_at || Date.now()).toLocaleDateString()}</p>
                           </div>
                           <a
                             href={doc.file_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center text-indigo-650 dark:text-indigo-450 hover:underline text-xs font-bold"
+                            className="flex items-center text-blue-600 dark:text-blue-400 hover:underline text-xs font-bold"
                           >
                             <FileText className="h-4 w-4 mr-1" /> View Full
                           </a>
@@ -1946,7 +2229,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                       </button>
                       <button
                         onClick={() => handleVerifyGuide(profile.id, 'verified')}
-                        className="px-6 py-2 bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl shadow-md shadow-indigo-600/10"
+                        className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md shadow-blue-600/10"
                       >
                         Approve & Verify Guide
                       </button>
@@ -1965,15 +2248,15 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
     <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/85 p-6 shadow-sm space-y-6">
       <div className="flex flex-col md:flex-row justify-between md:items-center gap-4">
         <div className="space-y-1">
-          <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider">Local Guides Registry</h3>
-          <span className="inline-block text-[10px] text-indigo-600 dark:text-indigo-400 bg-indigo-50/50 dark:bg-indigo-950/20 px-2 py-0.5 rounded font-bold">Today: {today.toLocaleDateString()}</span>
+          <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider">Local Guides Registry</h3>
+          <span className="inline-block text-[10px] text-blue-600 dark:text-blue-400 bg-blue-50/50 dark:bg-blue-950/20 px-2 py-0.5 rounded font-bold">Today: {today.toLocaleDateString()}</span>
         </div>
         <button
           onClick={() => setShowAdd(!showAdd)}
-          className={`px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm active:scale-98
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition shadow-sm active:scale-95
             ${showAdd
               ? 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-              : 'bg-indigo-650 hover:bg-indigo-700 text-white shadow-indigo-600/10'}`}
+              : 'bg-blue-600 hover:bg-blue-700 text-white shadow-blue-600/10'}`}
         >
           {showAdd ? 'Cancel Add' : 'Register New Guide'}
         </button>
@@ -1981,7 +2264,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
 
       {showAdd && (
         <form onSubmit={handleAdd} className="bg-slate-50 dark:bg-slate-950 p-6 rounded-2xl border border-slate-200/20 space-y-4">
-          <h4 className="text-xs font-bold text-slate-850 dark:text-white uppercase tracking-wider">New Guide Profile Settings</h4>
+          <h4 className="text-xs font-bold text-slate-800 dark:text-white uppercase tracking-wider">New Guide Profile Settings</h4>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs font-semibold">
             <div className="space-y-1">
               <label className="text-[10px] font-bold text-slate-400 uppercase">Full Name</label>
@@ -2006,7 +2289,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                     onClick={() => handleLanguageToggle(lang)}
                     className={`px-3 py-1 rounded-full text-[10px] font-bold border transition duration-150 active:scale-95
                       ${newGuide.languages.includes(lang)
-                        ? 'bg-indigo-600 text-white border-indigo-600'
+                        ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50'}`}
                   >
                     {lang}
@@ -2025,7 +2308,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                     onClick={() => handleSpecialtyToggle(spec)}
                     className={`px-3 py-1 rounded-full text-[10px] font-bold border transition duration-150 active:scale-95
                       ${newGuide.specialty.includes(spec)
-                        ? 'bg-purple-650 text-white border-purple-650'
+                        ? 'bg-blue-600 text-white border-blue-600'
                         : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800 hover:bg-slate-50'}`}
                   >
                     {spec}
@@ -2044,14 +2327,14 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
             </div>
           </div>
           <div className="mt-4 flex justify-end">
-            <button type="submit" className="px-5 py-2.5 bg-indigo-650 hover:bg-indigo-700 text-white text-xs font-bold rounded-xl shadow transition active:scale-98">Create Guide Profile</button>
+            <button type="submit" className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow transition active:scale-95">Create Guide Profile</button>
           </div>
         </form>
       )}
 
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-slate-100 dark:divide-slate-800 text-left">
-          <thead className="bg-slate-55/30 dark:bg-slate-850/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
+          <thead className="bg-slate-100/30 dark:bg-slate-800/30 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
             <tr>
               <th className="px-6 py-3">Guide Name</th>
               <th className="px-6 py-3">Contact</th>
@@ -2082,16 +2365,16 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
               }
 
               return (
-                <tr key={g.id} className="hover:bg-slate-50 dark:hover:bg-slate-850/20 transition">
+                <tr key={g.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/20 transition">
                   <td className="px-6 py-4">
                     <button
                       onClick={() => fetchGuideDetails(g.id, 'profile')}
                       className="flex items-center hover:bg-slate-100/50 dark:hover:bg-slate-800/40 p-1.5 -ml-1.5 rounded-xl transition text-left group w-full"
                     >
-                      <div className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-650 flex items-center justify-center font-bold text-xs mr-2">
+                      <div className="w-8 h-8 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center font-bold text-xs mr-2">
                         {g.name.charAt(0)}
                       </div>
-                      <span className="font-extrabold text-slate-850 dark:text-white group-hover:text-indigo-650 transition">{g.name}</span>
+                      <span className="font-extrabold text-slate-800 dark:text-white group-hover:text-blue-600 transition">{g.name}</span>
                     </button>
                   </td>
                   <td className="px-6 py-4 text-slate-500">{g.contact}</td>
@@ -2099,7 +2382,7 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                     <p className="font-bold text-slate-800 dark:text-white">{g.specialty}</p>
                     <p className="text-[10px] text-slate-400 font-medium mt-0.5">{g.languages}</p>
                   </td>
-                  <td className="px-6 py-4 text-slate-850 dark:text-slate-350">{g.experience_years} years</td>
+                  <td className="px-6 py-4 text-slate-800 dark:text-slate-300">{g.experience_years} years</td>
                   <td className="px-6 py-4">
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold uppercase tracking-wider ${statusColor}`}>
                       {statusLabel}
@@ -2118,13 +2401,13 @@ const GuidesTab: React.FC<{ guides: any[], bookings: any[], setGuides: any, toke
                       )}
                       <button
                         onClick={() => fetchGuideDetails(g.id)}
-                        className="text-indigo-650 dark:text-indigo-400 hover:underline text-[10px] font-bold"
+                        className="text-blue-600 dark:text-blue-400 hover:underline text-[10px] font-bold"
                       >
                         Verification review
                       </button>
                     </div>
                   </td>
-                  <td className="px-6 py-4 text-slate-450">{g.whatsapp_number || '-'}</td>
+                  <td className="px-6 py-4 text-slate-400">{g.whatsapp_number || '-'}</td>
                 </tr>
               );
             })}
@@ -2177,8 +2460,8 @@ const SettingsTab: React.FC<{ profile: any, token: string | null }> = ({ profile
   return (
     <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/50 dark:border-slate-800/80 p-6 max-w-lg mx-auto shadow-sm space-y-6">
       <div className="space-y-1">
-        <h3 className="text-sm font-bold text-slate-850 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-          <Settings size={16} className="text-indigo-500" />
+        <h3 className="text-sm font-bold text-slate-800 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
+          <Settings size={16} className="text-blue-500" />
           <span>Admin Account Settings</span>
         </h3>
         <p className="text-xs text-slate-400">Modify email logins and secure passcode credentials.</p>
@@ -2187,18 +2470,18 @@ const SettingsTab: React.FC<{ profile: any, token: string | null }> = ({ profile
       <form onSubmit={handleUpdate} className="space-y-4 text-xs font-semibold">
         <div className="space-y-1">
           <label className="text-[10px] font-bold text-slate-400 uppercase">Admin Username Email</label>
-          <input className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition" value={passData.email} onChange={e => setPassData({ ...passData, email: e.target.value })} />
+          <input className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" value={passData.email} onChange={e => setPassData({ ...passData, email: e.target.value })} />
         </div>
         <div className="space-y-1">
           <label className="text-[10px] font-bold text-slate-400 uppercase">Current Admin Password (Required)</label>
-          <input type="password" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition" required value={passData.currentPass} onChange={e => setPassData({ ...passData, currentPass: e.target.value })} placeholder="••••••••" />
+          <input type="password" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" required value={passData.currentPass} onChange={e => setPassData({ ...passData, currentPass: e.target.value })} placeholder="••••••••" />
         </div>
         <div className="space-y-1">
           <label className="text-[10px] font-bold text-slate-400 uppercase">New System Password (Optional)</label>
-          <input type="password" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition" value={passData.newPass} onChange={e => setPassData({ ...passData, newPass: e.target.value })} placeholder="Leave blank to keep current" />
+          <input type="password" className="w-full px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent transition" value={passData.newPass} onChange={e => setPassData({ ...passData, newPass: e.target.value })} placeholder="Leave blank to keep current" />
         </div>
         <div className="pt-2">
-          <button type="submit" disabled={loading} className="w-full bg-indigo-650 hover:bg-indigo-700 text-white py-2.5 rounded-xl transition font-bold active:scale-98 shadow shadow-indigo-600/10">
+          <button type="submit" disabled={loading} className="w-full bg-blue-600 hover:bg-blue-700 text-white py-2.5 rounded-xl transition font-bold active:scale-95 shadow shadow-blue-600/10">
             {loading ? 'Saving Changes...' : 'Save Profile Settings'}
           </button>
         </div>
@@ -2247,7 +2530,7 @@ const AddTourModal: React.FC<{ onClose: () => void, destinations: any[], guides:
       >
         <div className="flex justify-between items-center p-6 border-b border-slate-100 dark:border-slate-800">
           <h2 className="text-lg font-extrabold text-slate-950 dark:text-white">Create New Travel Tour</h2>
-          <button onClick={onClose} className="text-slate-400 hover:text-slate-650 p-2 hover:bg-slate-100 rounded-full transition"><X size={18} /></button>
+          <button onClick={onClose} className="text-slate-400 hover:text-slate-600 p-2 hover:bg-slate-100 rounded-full transition"><X size={18} /></button>
         </div>
         <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs font-semibold">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2308,7 +2591,7 @@ const AddTourModal: React.FC<{ onClose: () => void, destinations: any[], guides:
 
           <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800 text-xs font-bold">
             <button type="button" onClick={onClose} className="px-4 py-2.5 text-slate-700 bg-slate-100 rounded-xl hover:bg-slate-200 transition">Close</button>
-            <button type="submit" disabled={loading} className="px-6 py-2.5 bg-indigo-650 hover:bg-indigo-700 text-white rounded-xl disabled:opacity-50 transition shadow shadow-indigo-650/10 active:scale-98">
+            <button type="submit" disabled={loading} className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl disabled:opacity-50 transition shadow shadow-blue-600/10 active:scale-95">
               {loading ? 'Creating...' : 'Create Tour Listing'}
             </button>
           </div>
