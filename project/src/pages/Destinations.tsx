@@ -46,7 +46,7 @@ const Destinations: React.FC = () => {
       .then((data: any[]) => {
         if (isMounted && Array.isArray(data) && data.length > 0) {
           const apiBeaches = data.filter((item: any) => 
-            item.type === 'Beach' || item.type === 'Beach Shack' || item.name.toLowerCase().includes('beach')
+            item.type === 'Beach' || item.type === 'Beach Shack' || (item.name && item.name.toLowerCase().includes('beach'))
           );
           if (apiBeaches.length > 0) {
             setRealtimeBeaches(prev => {
@@ -60,7 +60,40 @@ const Destinations: React.FC = () => {
       })
       .catch(() => {});
 
-    return () => { isMounted = false; };
+    // Merge Admin-Approved Partner Beach Shacks live into Destinations
+    const fetchApprovedShacks = () => {
+      fetch(`${API_BASE_URL}/vendors/listings?status=Active`)
+        .then(res => (res.ok ? res.json() : []))
+        .then((rows: any[]) => {
+          if (!isMounted || !Array.isArray(rows)) return;
+          const approvedShacks = rows
+            .filter((r: any) => !String(r.type || '').toLowerCase().includes('rental'))
+            .map((r: any) => ({
+              id: `shack-${r.id}`,
+              name: r.title,
+              region: String(r.location || '').toLowerCase().includes('south') ? 'South Goa' : 'North Goa',
+              crowdLevel: 'Moderate',
+              type: r.type || 'Beach Shack',
+              image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&q=80',
+              description: `Verified ${r.type || 'Beach Shack'} at ${r.location}. Hosted by ${r.owner_name || r.ownerName || 'Goan Partner'}.`,
+              highlights: [r.location || 'Goa Coast', r.capacity_inventory || 'Beachfront Tables']
+            }));
+          if (approvedShacks.length > 0) {
+            setRealtimeBeaches(prev => {
+              const nonShack = prev.filter(p => !String(p.id).startsWith('shack-'));
+              return [...approvedShacks, ...nonShack];
+            });
+          }
+        })
+        .catch(() => {});
+    };
+    fetchApprovedShacks();
+    const timer = setInterval(fetchApprovedShacks, 8000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(timer);
+    };
   }, []);
 
   const toggleWishlist = (e: React.MouseEvent, beach: any) => {
@@ -79,7 +112,7 @@ const Destinations: React.FC = () => {
     const matchesCrowd = selectedCrowdLevel === 'all' || (beach.crowdLevel && beach.crowdLevel === selectedCrowdLevel);
     const matchesSearch = (beach.name && beach.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
       (beach.description && beach.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (beach.highlights && beach.highlights.some((h: string) => h.toLowerCase().includes(searchQuery.toLowerCase())));
+      (Array.isArray(beach.highlights) && beach.highlights.some((h: string) => h && h.toLowerCase().includes(searchQuery.toLowerCase())));
 
     return matchesRegion && matchesCrowd && matchesSearch;
   });
@@ -315,7 +348,7 @@ const Destinations: React.FC = () => {
 
                       <div className="mb-4">
                         <div className="flex flex-wrap gap-1">
-                          {beach.highlights.slice(0, 3).map((highlight: string, idx: number) => (
+                          {(beach.highlights || []).slice(0, 3).map((highlight: string, idx: number) => (
                             <span
                               key={idx}
                               className="text-xs bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 px-2 py-1 rounded"
@@ -323,7 +356,7 @@ const Destinations: React.FC = () => {
                               {highlight}
                             </span>
                           ))}
-                          {beach.highlights.length > 3 && (
+                          {(beach.highlights || []).length > 3 && (
                             <span className="text-xs text-gray-500 dark:text-gray-400">
                               +{beach.highlights.length - 3} more
                             </span>
@@ -333,7 +366,7 @@ const Destinations: React.FC = () => {
 
                       <div className="flex flex-col gap-3">
                         <div className="text-sm text-gray-600 dark:text-gray-300">
-                          Best for: {beach.bestFor.slice(0, 2).join(', ')}
+                          Best for: {(beach.bestFor || []).slice(0, 2).join(', ')}
                         </div>
                         <div className="grid grid-cols-2 gap-3 mt-3">
                           <Link
@@ -346,9 +379,9 @@ const Destinations: React.FC = () => {
                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(beach.name + " beach Goa")}`}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="btn-secondary !px-4 !py-2.5 !text-sm font-semibold border-2 hover:border-amber-500 transition-all"
+                            className="btn-secondary !px-4 !py-2.5 !text-sm font-semibold border-2 hover:border-amber-500 transition-all inline-flex items-center justify-center gap-1.5"
                           >
-                            📍 Map
+                            <MapPin className="h-4 w-4" /> Map
                           </a>
                         </div>
                       </div>

@@ -7,7 +7,7 @@ import { useWishlist } from '../context/WishlistContext';
 
 const CultureList: React.FC = () => {
 
-  const [realtimeItems, setRealtimeItems] = useState<any[]>(goaCultureFestivals);
+  const [realtimeItems, setRealtimeItems] = useState<any[]>(festivals);
 
   useEffect(() => {
     let isMounted = true;
@@ -45,13 +45,13 @@ const CultureList: React.FC = () => {
 
     return (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-            {festivals.map((festival) => {
+            {realtimeItems.map((festival) => {
                 const isWishlisted = isInWishlist(String(festival.id), 'culture');
                 return (
                     <div key={festival.id} className="bg-white rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow group">
                         <div className="relative overflow-hidden h-48">
                             <img
-                                src={festival.images[0] || 'https://images.unsplash.com/photo-1544731612-dee97a9c1a4d?w=800'}
+                                src={(Array.isArray(festival.images) && festival.images[0]) || festival.image || 'https://images.unsplash.com/photo-1544731612-dee97a9c1a4d?w=800'}
                                 alt={festival.name}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                             />

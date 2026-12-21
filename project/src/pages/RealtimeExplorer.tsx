@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Clock, Search, Heart, Star, Navigation, Coffee, Bed, UtensilsCrossed, PartyPopper, Coins } from 'lucide-react';
@@ -23,73 +23,96 @@ interface Place {
     reviewsList?: { author: string; rating: number; comment: string; }[];
 }
 
-const RealtimeExplorer: React.FC = () => {
-    const [places, setPlaces] = useState<Place[]>([]);
-    const [loading, setLoading] = useState(true);
-    const [error, setError] = useState<string | null>(null);
+const computeFilteredPlaces = (
+    apiPlaces: any[],
+    category: string,
+    region: string,
+    query: string
+): Place[] => {
+    const combinedMap = new Map();
+    fallbackRealtimePlaces.forEach(p => combinedMap.set(p.id, p));
+    apiPlaces.forEach(p => combinedMap.set(p.id, p));
 
+    let filtered = Array.from(combinedMap.values());
+    if (category && category !== 'all') {
+        filtered = filtered.filter(p => {
+            const t = (p.type || '').toLowerCase();
+            if (category === 'hotels') return t.includes('hotel') || t.includes('resort') || t.includes('hostel') || t.includes('guest');
+            if (category === 'restaurants') return t.includes('restaurant') || t.includes('food');
+            if (category === 'cafes') return t.includes('cafe');
+            if (category === 'clubs') return t.includes('club') || t.includes('bar') || t.includes('shack') || t.includes('nightclub') || t.includes('pub');
+            if (category === 'casinos') return t.includes('casino');
+            return true;
+        });
+    }
+    if (region && region !== 'all') {
+        filtered = filtered.filter(p => (p.region || '').toLowerCase() === region.toLowerCase());
+    }
+    if (query) {
+        const q = query.toLowerCase();
+        filtered = filtered.filter(p =>
+            (p.name || '').toLowerCase().includes(q) ||
+            (p.location || '').toLowerCase().includes(q) ||
+            (p.description || '').toLowerCase().includes(q)
+        );
+    }
+    return filtered as Place[];
+};
+
+const RealtimeExplorer: React.FC = () => {
     // Filters
-    const [selectedCategory, setSelectedCategory] = useState<'all' | 'hotels' | 'restaurants' | 'cafes' | 'clubs' | 'casinos'>(
-        window.location.pathname.includes('nightlife') ? 'clubs' : 'all'
-    );
+    const [selectedCategory, setSelectedCategory] = useState<'all' | 'hotels' | 'restaurants' | 'cafes' | 'clubs' | 'casinos'>('all');
     const [selectedRegion, setSelectedRegion] = useState<'all' | 'North Goa' | 'South Goa'>('all');
     const [selectedPrice, setSelectedPrice] = useState<'all' | 'Budget' | 'Mid-range' | 'Luxury'>('all');
     const [searchQuery, setSearchQuery] = useState('');
 
+    // Render curated places instantaneously on first paint (0ms), then merge live API results in background
+    const [places, setPlaces] = useState<Place[]>(() => computeFilteredPlaces([], 'all', 'all', ''));
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const categoryCacheRef = useRef<Record<string, any[]>>({});
+    const abortRef = useRef<AbortController | null>(null);
+
     const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
     const fetchPlaces = async () => {
-        setLoading(true);
         setError(null);
 
-        const filterAndSet = (placesList: any[]) => {
-            const combinedMap = new Map();
-            fallbackRealtimePlaces.forEach(p => combinedMap.set(p.id, p));
-            placesList.forEach(p => combinedMap.set(p.id, p));
+        // Immediately show local + previously cached results with zero loading blocker
+        const cachedApi = categoryCacheRef.current[selectedCategory] || [];
+        setPlaces(computeFilteredPlaces(cachedApi, selectedCategory, selectedRegion, searchQuery));
 
-            let filtered = Array.from(combinedMap.values());
-            if (selectedCategory && selectedCategory !== 'all') {
-                filtered = filtered.filter(p => {
-                    const t = p.type.toLowerCase();
-                    if (selectedCategory === 'hotels') return t.includes('hotel') || t.includes('resort') || t.includes('hostel') || t.includes('guest');
-                    if (selectedCategory === 'restaurants') return t.includes('restaurant') || t.includes('food');
-                    if (selectedCategory === 'cafes') return t.includes('cafe');
-                    if (selectedCategory === 'clubs') return t.includes('club') || t.includes('bar') || t.includes('shack') || t.includes('nightclub') || t.includes('pub');
-                    if (selectedCategory === 'casinos') return t.includes('casino');
-                    return true;
-                });
-            }
-            if (selectedRegion && selectedRegion !== 'all') {
-                filtered = filtered.filter(p => p.region.toLowerCase() === selectedRegion.toLowerCase());
-            }
-            if (searchQuery) {
-                const q = searchQuery.toLowerCase();
-                filtered = filtered.filter(p => p.name.toLowerCase().includes(q) || p.location.toLowerCase().includes(q) || p.description.toLowerCase().includes(q));
-            }
-            setPlaces(filtered as Place[]);
-        };
+        if (abortRef.current) {
+            abortRef.current.abort();
+        }
+        const controller = new AbortController();
+        abortRef.current = controller;
 
         try {
             const url = `${API_BASE_URL}/realtime/places?category=${selectedCategory}&region=${selectedRegion}&search=${encodeURIComponent(searchQuery)}`;
-            const response = await fetch(url);
+            const response = await fetch(url, { signal: controller.signal });
             if (!response.ok) {
                 throw new Error('Backend server temporarily unavailable');
             }
             const data = await response.json();
             const apiPlaces = Array.isArray(data) ? data : [];
-            filterAndSet(apiPlaces);
+            if (apiPlaces.length > 0 && !searchQuery && selectedRegion === 'all') {
+                categoryCacheRef.current[selectedCategory] = apiPlaces;
+            }
+            setPlaces(computeFilteredPlaces(apiPlaces.length > 0 ? apiPlaces : cachedApi, selectedCategory, selectedRegion, searchQuery));
         } catch (err: any) {
+            if (err?.name === 'AbortError') return;
             console.warn('Real-time API notice (using curated fallback places):', err?.message || err);
-            filterAndSet([]);
         } finally {
             setLoading(false);
         }
     };
 
-    // Refetch when filters that change backend queries are changed (Category)
-    // For Region and Search, the backend also filters, but we can call fetchPlaces to get fresh data
     useEffect(() => {
         fetchPlaces();
+        return () => {
+            if (abortRef.current) abortRef.current.abort();
+        };
     }, [selectedCategory, selectedRegion]);
 
     // Handle search input with debouncing or user-triggered search
