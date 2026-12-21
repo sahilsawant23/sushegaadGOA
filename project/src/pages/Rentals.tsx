@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { API_BASE_URL } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { 
   Bike, 
   MapPin, 
@@ -36,6 +37,9 @@ import {
 import { toast } from 'react-hot-toast';
 
 export const Rentals: React.FC = () => {
+  const { state: authState } = useAuth();
+  const [livePartnerVehicles, setLivePartnerVehicles] = useState<RentalVehicle[]>([]);
+
   // Search & Filter State
   const [selectedHub, setSelectedHub] = useState<string>('calangute-hub');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -88,16 +92,64 @@ export const Rentals: React.FC = () => {
     return diffDays > 0 ? diffDays : 1;
   }, [pickupDate, dropoffDate]);
 
+  // Fetch live partner-added vehicles from TiDB in real time
+  useEffect(() => {
+    const fetchVehicles = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/rentals/vehicles`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            setLivePartnerVehicles(data);
+          }
+        }
+      } catch {}
+    };
+    fetchVehicles();
+    const timer = setInterval(fetchVehicles, 6000);
+    window.addEventListener('focus', fetchVehicles);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', fetchVehicles);
+    };
+  }, []);
+
+  // Auto-fill customer details when logged in
+  useEffect(() => {
+    if (authState.profile || authState.user) {
+      setCustomerDetails(prev => ({
+        ...prev,
+        fullName: prev.fullName || authState.profile?.full_name || '',
+        email: prev.email || authState.profile?.email || authState.user?.email || '',
+        phone: prev.phone || authState.profile?.phone || ''
+      }));
+    }
+  }, [authState.profile, authState.user]);
+
+  // Combined Vehicles (Live TiDB Partner Fleet first, then curated vehicles)
+  const allVehicles = useMemo(() => {
+    const seen = new Set<string>();
+    const combined: RentalVehicle[] = [];
+    for (const v of [...livePartnerVehicles, ...RENTAL_VEHICLES]) {
+      const key = `${(v.name || '').toLowerCase()}__${v.id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        combined.push(v);
+      }
+    }
+    return combined;
+  }, [livePartnerVehicles]);
+
   // Filtered vehicles
   const filteredVehicles = useMemo(() => {
-    return RENTAL_VEHICLES.filter(v => {
+    return allVehicles.filter(v => {
       const matchesCategory = selectedCategory === 'all' || v.category === selectedCategory;
       const matchesSearch = v.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
-                            v.popularFor.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                            v.categoryLabel.toLowerCase().includes(searchQuery.toLowerCase());
+                            (v.popularFor || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+                            (v.categoryLabel || '').toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
-  }, [selectedCategory, searchQuery]);
+  }, [allVehicles, selectedCategory, searchQuery]);
 
   // Total Price calculation for booking modal
   const activeHubObj = useMemo(() => {
@@ -477,7 +529,9 @@ export const Rentals: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             {GOA_SAFETY_RULES.map((rule, idx) => (
               <div key={idx} className="bg-white/80 dark:bg-gray-800/80 p-4 rounded-xl border border-amber-100 dark:border-amber-900/40">
-                <div className="text-2xl mb-2">{rule.icon}</div>
+                <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 text-xs font-bold mb-2">
+                  {rule.icon}
+                </div>
                 <h3 className="font-bold text-sm text-gray-900 dark:text-gray-100 mb-1">{rule.title}</h3>
                 <p className="text-xs text-gray-600 dark:text-gray-300 leading-relaxed">{rule.description}</p>
               </div>
@@ -552,9 +606,9 @@ export const Rentals: React.FC = () => {
                   {activeHubObj.landmark} — {activeHubObj.address}
                 </div>
                 <div className="mt-2 text-gray-600 dark:text-gray-300 pl-5 flex items-center gap-3 font-medium">
-                  <span>📅 Pickup: {pickupDate} ({pickupTime})</span>
-                  <span>➔</span>
-                  <span>📅 Drop: {dropoffDate} ({dropoffTime})</span>
+                  <span>Pickup: {pickupDate} ({pickupTime})</span>
+                  <span>-&gt;</span>
+                  <span>Drop: {dropoffDate} ({dropoffTime})</span>
                 </div>
               </div>
 
