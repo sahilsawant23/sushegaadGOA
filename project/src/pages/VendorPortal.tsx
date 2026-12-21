@@ -204,10 +204,11 @@ const VendorPortal: React.FC = () => {
           setActiveTab(id);
           setMenuOpen(false);
         }}
-        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${isSelected
-            ? 'bg-blue-600 text-white shadow-sm'
-            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
-          }`}
+        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+          isSelected
+          ? 'bg-blue-600 text-white shadow-sm'
+          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+        }`}
       >
         <span className="flex items-center space-x-3">
           <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
@@ -453,12 +454,13 @@ const VendorPortal: React.FC = () => {
                               <h4 className="font-bold text-slate-900 dark:text-white text-sm mt-0.5">{item.title}</h4>
                             </div>
                             <span
-                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${item.status === 'Active'
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                                item.status === 'Active'
                                   ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                                   : item.status === 'Pending Review'
-                                    ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                                }`}
+                                  ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              }`}
                             >
                               {item.status === 'Active' ? 'Approved & Live' : item.status}
                             </span>
@@ -514,20 +516,21 @@ const VendorPortal: React.FC = () => {
                               {item.status === 'Active'
                                 ? 'Live on website — customers can reserve & pay right now.'
                                 : item.status === 'Pending Review'
-                                  ? 'Waiting for Admin approval before showing on the website.'
-                                  : 'Temporarily paused from public listings.'}
+                                ? 'Waiting for Admin approval before showing on the website.'
+                                : 'Temporarily paused from public listings.'}
                             </p>
                           </div>
                         </div>
 
                         <div className="flex items-center space-x-4">
                           <span
-                            className={`text-xs font-bold px-3 py-1 rounded-full ${item.status === 'Active'
+                            className={`text-xs font-bold px-3 py-1 rounded-full ${
+                              item.status === 'Active'
                                 ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
                                 : item.status === 'Pending Review'
-                                  ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                              }`}
+                                ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                            }`}
                           >
                             {item.status === 'Pending Review' ? 'Pending Admin Approval' : item.status}
                           </span>

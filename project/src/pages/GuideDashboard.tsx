@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import {
     Upload, FileText, CheckCircle, AlertCircle, User, Image as ImageIcon, Calendar, Clock,
     DollarSign, Menu, X, Power, MapPin, Shield, ChevronRight, Briefcase, Languages,
-    Phone, MessageSquare, ExternalLink, HelpCircle, Star, Sparkles, Plus, Award, Check,
+    Phone, MessageSquare, Sparkles, Plus, Check,
     Trash2,
     Info
 } from 'lucide-react';

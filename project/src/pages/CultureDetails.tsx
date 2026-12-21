@@ -2,7 +2,7 @@ import React from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { MapPin, Calendar, Clock, ArrowLeft, Check, Calendar as CalendarIcon } from 'lucide-react';
-import { festivals, getFestivalsByCategory } from '../data/cultureData';
+import { festivals } from '../data/cultureData';
 import ImageSlider from '../components/common/ImageSlider';
 
 const CultureDetails: React.FC = () => {

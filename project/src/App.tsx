@@ -30,7 +30,6 @@ import ChurchDetails from './pages/ChurchDetails';
 import WaterfallDetails from './pages/WaterfallDetails';
 import CultureDetails from './pages/CultureDetails';
 import AuthenticDetails from './pages/AuthenticDetails';
-import Nightlife from './pages/Nightlife';
 import Profile from './pages/Profile';
 import Wishlist from './pages/Wishlist';
 import Bookings from './pages/Bookings';

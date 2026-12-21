@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Leaf, ShieldCheck, TreePine, Recycle, Calculator, Heart, MapPin, Calendar, Sparkles } from 'lucide-react';
+import { Leaf, TreePine, Calculator, Heart, MapPin } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const ECO_INITIATIVES = [

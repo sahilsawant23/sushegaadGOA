@@ -415,17 +415,6 @@ const Dashboard: React.FC = () => {
     toast.success('Booking voucher downloaded');
   };
 
-  const getWishlistCount = (tabId: string) => {
-    if (tabId === 'tours') return getWishlistByType('tour').length;
-    if (tabId === 'beaches') return getWishlistByType('beach').length;
-    if (tabId === 'nightlife') return getWishlistByType('nightlife').length;
-    if (tabId === 'places') {
-      return getWishlistByType('tour').length ? 0 : 0; // Wait, actually it aggregates other types. Let's write correct aggregation:
-    }
-    return 0;
-  };
-
-  // Wait, let's fix getWishlistCount:
   const getWishlistCountCorrect = (tabId: string) => {
     if (tabId === 'tours') return getWishlistByType('tour').length;
     if (tabId === 'beaches') return getWishlistByType('beach').length;

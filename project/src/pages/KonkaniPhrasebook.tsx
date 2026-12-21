@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { KONKANI_PHRASES } from '../data/konkaniData';
 import { KonkaniPhrase } from '../types';
-import { Volume2, Sparkles, BookOpen, Award, CheckCircle2, HelpCircle, RefreshCw } from 'lucide-react';
+import { Volume2, BookOpen, Award } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 const KonkaniPhrasebook: React.FC = () => {
@@ -147,7 +147,7 @@ const KonkaniPhrasebook: React.FC = () => {
                       ? opt === currentQuizPhrase.english
                         ? 'bg-emerald-600 text-white border-emerald-600'
                         : 'bg-rose-600 text-white border-rose-600'
-                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-750'
+                      : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-slate-700'
                   }`}
                 >
                   {opt}

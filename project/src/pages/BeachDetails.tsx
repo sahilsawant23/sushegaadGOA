@@ -229,7 +229,7 @@ const BeachDetails: React.FC = () => {
                     </div>
 
                     {/* Distance & Rental Action Info */}
-                    <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-750 p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 border border-blue-100 dark:border-gray-700">
+                    <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-gray-800 dark:to-gray-800 p-6 rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-4 border border-blue-100 dark:border-gray-700">
                         <div>
                             <h3 className="text-base font-bold text-blue-950 dark:text-blue-300 mb-1">Distance from Panaji</h3>
                             <p className="text-blue-700 dark:text-blue-200 text-sm font-semibold">{beach.distanceFromPanaji || 'Approx 20 km'} • {beach.accessibility || 'Easy Access'}</p>

@@ -1,9 +1,9 @@
 import React, { useState, useEffect, ReactNode } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Users, Calendar, DollarSign, TrendingUp, Eye, Trash2, LogOut, Search, FileDown,
+  Users, Calendar, DollarSign, TrendingUp, Eye, Trash2, Search, FileDown,
   Plus, X, Shield, Menu, Power, Sparkles, Star, MessageSquare, Clock, MapPin,
-  Settings, Award, HelpCircle, Phone, FileText, CheckCircle, AlertCircle, ArrowUpRight, Bike, CreditCard, Printer
+  Settings, Award, FileText, ArrowUpRight, Bike, CreditCard, Printer
 } from 'lucide-react';
 import {
   PaymentRecord,
@@ -163,7 +163,7 @@ const AdminDashboard: React.FC = () => {
       return;
     }
 
-    let created = {
+    const created = {
       id: `v-${Date.now()}`,
       title: adminVendorTitle,
       type: adminVendorType,

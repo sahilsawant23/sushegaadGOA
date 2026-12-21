@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Store, Utensils, Bike, Waves, UserCheck, ShieldCheck, Mail, Lock, Phone, MapPin, Building, ArrowLeft, CheckCircle2, Sparkles, Palmtree, Shield, Upload, FileText, Image as ImageIcon, Check, KeyRound, LogIn, ArrowRight } from 'lucide-react';
+import { Store, Utensils, Bike, Waves, UserCheck, ShieldCheck, Mail, Lock, Phone, MapPin, Building, ArrowLeft, CheckCircle2, Sparkles, Palmtree, Shield, Upload, FileText, Image as ImageIcon, Check, KeyRound, LogIn } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 

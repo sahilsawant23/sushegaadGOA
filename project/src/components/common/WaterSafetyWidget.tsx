@@ -16,10 +16,7 @@ import {
   Sun, 
   LifeBuoy, 
   PhoneCall, 
-  ChevronDown, 
-  Info,
   Clock,
-  CheckCircle2,
   AlertOctagon,
   X
 } from 'lucide-react';
@@ -144,7 +141,7 @@ interface InnerProps {
 
 const WaterSafetyContent: React.FC<InnerProps> = ({
   activeBeach,
-  selectedBeachId,
+  selectedBeachId: _selectedBeachId,
   setSelectedBeachId,
   flagStyle,
   FlagIcon

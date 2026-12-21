@@ -368,7 +368,7 @@ const PlaceDetails: React.FC = () => {
 
                         {/* Reviews Section */}
                         {place.reviewsList && place.reviewsList.length > 0 && (
-                            <div className="mt-12 pt-8 border-t border-gray-150 dark:border-gray-700">
+                            <div className="mt-12 pt-8 border-t border-gray-200 dark:border-gray-700">
                                 <h3 className="text-2xl font-bold text-gray-900 dark:text-white mb-6 flex items-center">
                                     <Star className="w-6 h-6 mr-2 text-yellow-500 fill-current" />
                                     Customer Reviews
@@ -384,13 +384,13 @@ const PlaceDetails: React.FC = () => {
                                                             key={i}
                                                             className={`w-4 h-4 ${i < rev.rating
                                                                     ? 'text-yellow-400 fill-current'
-                                                                    : 'text-gray-300 dark:text-gray-605'
+                                                                    : 'text-gray-300 dark:text-gray-600'
                                                                 }`}
                                                         />
                                                     ))}
                                                 </div>
                                             </div>
-                                            <p className="text-gray-650 dark:text-gray-350 text-sm leading-relaxed italic">
+                                            <p className="text-gray-600 dark:text-gray-300 text-sm leading-relaxed italic">
                                                 &ldquo;{rev.comment}&rdquo;
                                             </p>
                                         </div>

@@ -253,7 +253,7 @@ const RealtimeExplorer: React.FC = () => {
                                 placeholder="Search by name, cuisine, type or address..."
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-full pl-12 pr-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none bg-gray-50 dark:bg-gray-750 text-gray-900 dark:text-white placeholder-gray-400 transition-all duration-200"
+                                className="w-full pl-12 pr-4 py-3 border border-gray-200 dark:border-gray-700 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none bg-gray-50 dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 transition-all duration-200"
                             />
                         </div>
                         {/* Search Button */}
@@ -275,7 +275,7 @@ const RealtimeExplorer: React.FC = () => {
                                     onClick={() => setSelectedCategory(tab.id as any)}
                                     className={`flex items-center space-x-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${selectedCategory === tab.id
                                             ? 'bg-blue-600 text-white shadow-md shadow-blue-500/20'
-                                            : 'bg-gray-50 dark:bg-gray-700 text-gray-650 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
+                                            : 'bg-gray-50 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-600'
                                         }`}
                                 >
                                     {tab.icon}
@@ -292,7 +292,7 @@ const RealtimeExplorer: React.FC = () => {
                                 <select
                                     value={selectedRegion}
                                     onChange={(e) => setSelectedRegion(e.target.value as any)}
-                                    className="bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2 text-sm font-semibold text-gray-750 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                                    className="bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2 text-sm font-semibold text-gray-700 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
                                 >
                                     <option value="all">All Regions</option>
                                     <option value="North Goa">North Goa</option>
@@ -306,7 +306,7 @@ const RealtimeExplorer: React.FC = () => {
                                 <select
                                     value={selectedPrice}
                                     onChange={(e) => setSelectedPrice(e.target.value as any)}
-                                    className="bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2 text-sm font-semibold text-gray-750 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
+                                    className="bg-gray-50 dark:bg-gray-700 border border-gray-200 dark:border-gray-700 rounded-xl px-4 py-2 text-sm font-semibold text-gray-700 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"
                                 >
                                     <option value="all">All Budgets</option>
                                     <option value="Budget">Budget Friendly</option>
@@ -325,7 +325,7 @@ const RealtimeExplorer: React.FC = () => {
                         <p className="text-gray-500 dark:text-gray-400 font-medium">Fetching real-time places in Goa...</p>
                     </div>
                 ) : error ? (
-                    <div className="bg-red-50 dark:bg-red-950/20 text-red-650 dark:text-red-400 rounded-2xl p-6 text-center shadow-md">
+                    <div className="bg-red-50 dark:bg-red-950/20 text-red-600 dark:text-red-400 rounded-2xl p-6 text-center shadow-md">
                         <p className="font-bold text-lg mb-2">Error Loading Live Data</p>
                         <p className="mb-4 text-sm">{error}</p>
                         <button
@@ -380,7 +380,7 @@ const RealtimeExplorer: React.FC = () => {
                                             animate={{ opacity: 1, y: 0 }}
                                             exit={{ opacity: 0, scale: 0.95 }}
                                             transition={{ duration: 0.5, delay: index * 0.05 }}
-                                            className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg overflow-hidden border border-gray-150/40 dark:border-gray-700 hover:shadow-2xl hover:scale-[1.01] hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between"
+                                            className="bg-white dark:bg-gray-800 rounded-2xl shadow-lg overflow-hidden border border-gray-200/60 dark:border-gray-700 hover:shadow-2xl hover:scale-[1.01] hover:-translate-y-1 transition-all duration-300 group flex flex-col justify-between"
                                         >
                                             {/* Media section */}
                                             <div className="relative overflow-hidden aspect-[4/3] bg-gray-100">
@@ -459,11 +459,11 @@ const RealtimeExplorer: React.FC = () => {
 
                                                     {/* Latest Review Snippet */}
                                                     {place.reviewsList && place.reviewsList.length > 0 && (
-                                                        <div className="mt-4 mb-2 p-3 bg-gray-50 dark:bg-gray-750 rounded-xl border border-gray-150/30 dark:border-gray-700/20">
+                                                        <div className="mt-4 mb-2 p-3 bg-gray-50 dark:bg-gray-700 rounded-xl border border-gray-200/50 dark:border-gray-700/20">
                                                             <p className="text-[11px] italic text-gray-600 dark:text-gray-300 line-clamp-2 leading-relaxed">
                                                                 &ldquo;{place.reviewsList[0].comment}&rdquo;
                                                             </p>
-                                                            <p className="text-[9px] text-right font-bold text-gray-400 dark:text-gray-550 mt-1">
+                                                            <p className="text-[9px] text-right font-bold text-gray-400 dark:text-gray-400 mt-1">
                                                                 &mdash; {place.reviewsList[0].author}
                                                             </p>
                                                         </div>
@@ -489,7 +489,7 @@ const RealtimeExplorer: React.FC = () => {
                                                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name + ' ' + place.location)}`}
                                                             target="_blank"
                                                             rel="noopener noreferrer"
-                                                            className="inline-flex items-center space-x-1 text-xs font-bold text-gray-500 hover:text-blue-650 dark:text-gray-400 dark:hover:text-blue-350 transition-colors py-1.5 px-2.5 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-900/20"
+                                                            className="inline-flex items-center space-x-1 text-xs font-bold text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 transition-colors py-1.5 px-2.5 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-900/20"
                                                         >
                                                             <Navigation className="h-3 w-3" />
                                                             <span>Directions</span>

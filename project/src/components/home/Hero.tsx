@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import { Search, Calendar, Users, MapPin, Bike, Sparkles, CalendarDays, Compass } from 'lucide-react';
+import { Search, Calendar, Users, MapPin, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 
 const Hero: React.FC = () => {

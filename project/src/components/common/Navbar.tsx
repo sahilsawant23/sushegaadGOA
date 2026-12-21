@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, User, Heart, MapPin } from 'lucide-react';
+import { Menu, X, User, Heart } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import WeatherWidget from './WeatherWidget';
 import ThemeToggle from './ThemeToggle';

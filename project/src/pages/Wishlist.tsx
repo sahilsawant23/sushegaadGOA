@@ -311,7 +311,7 @@ const Wishlist: React.FC = () => {
                 transition={{ duration: 0.6, delay: index * 0.1 }}
                 className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-all duration-300 group flex flex-col justify-between"
               >
-                <div className="relative overflow-hidden aspect-[4/3] bg-gray-150 dark:bg-gray-700">
+                <div className="relative overflow-hidden aspect-[4/3] bg-gray-200 dark:bg-gray-700">
                   <img
                     src={place.image}
                     alt={place.name}
@@ -323,13 +323,13 @@ const Wishlist: React.FC = () => {
                   <div className="absolute top-4 right-4 flex space-x-2">
                     <button
                       onClick={() => shareItem(place)}
-                      className="p-2 bg-white dark:bg-gray-750 bg-opacity-90 rounded-full hover:bg-opacity-100 transition-colors shadow-md text-gray-700 dark:text-gray-200"
+                      className="p-2 bg-white dark:bg-gray-700 bg-opacity-90 rounded-full hover:bg-opacity-100 transition-colors shadow-md text-gray-700 dark:text-gray-200"
                     >
                       <Share2 className="h-4 w-4" />
                     </button>
                     <button
                       onClick={() => handleRemoveFromWishlist(place.type.toLowerCase().includes('hotel') ? 'hotel' : place.type.toLowerCase().includes('restaurant') ? 'restaurant' : place.type.toLowerCase().includes('cafe') ? 'cafe' : 'club', place.id)}
-                      className="p-2 bg-white dark:bg-gray-750 bg-opacity-90 rounded-full hover:bg-opacity-100 transition-colors shadow-md text-red-650"
+                      className="p-2 bg-white dark:bg-gray-700 bg-opacity-90 rounded-full hover:bg-opacity-100 transition-colors shadow-md text-red-600"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -339,7 +339,7 @@ const Wishlist: React.FC = () => {
                 <div className="p-6 flex-grow flex flex-col justify-between">
                   <div>
                     <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 line-clamp-1">{place.name}</h3>
-                    <p className="text-gray-650 dark:text-gray-300 mb-4 line-clamp-2 text-sm leading-relaxed">{place.description}</p>
+                    <p className="text-gray-600 dark:text-gray-300 mb-4 line-clamp-2 text-sm leading-relaxed">{place.description}</p>
 
                     <div className="flex items-center justify-between mb-4">
                       <div className="flex items-center space-x-1">
@@ -357,7 +357,7 @@ const Wishlist: React.FC = () => {
                       href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place.name + ' ' + place.location)}`}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-xs font-bold text-gray-500 hover:text-blue-600 dark:text-gray-450 dark:hover:text-blue-400 transition-colors"
+                      className="text-xs font-bold text-gray-500 hover:text-blue-600 dark:text-gray-400 dark:hover:text-blue-400 transition-colors"
                     >
                       View on Map
                     </a>

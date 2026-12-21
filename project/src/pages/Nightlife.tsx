@@ -200,13 +200,13 @@ const Nightlife: React.FC = () => {
                                             </div>
                                             <button
                                                 onClick={(e) => toggleWishlist(e, venue)}
-                                                className="absolute top-4 right-4 p-2 rounded-full bg-white dark:bg-gray-750 shadow-md hover:scale-110 transition-transform z-10 text-gray-700 dark:text-gray-200"
+                                                className="absolute top-4 right-4 p-2 rounded-full bg-white dark:bg-gray-700 shadow-md hover:scale-110 transition-transform z-10 text-gray-700 dark:text-gray-200"
                                             >
                                                 <Heart className={`h-5 w-5 ${isWishlisted ? 'fill-red-500 text-red-500' : 'text-gray-400 dark:text-gray-300'}`} />
                                             </button>
                                             <div className="absolute top-16 right-4 bg-white/95 dark:bg-gray-800/95 px-2.5 py-1 rounded-lg backdrop-blur-sm shadow-md">
                                                 <span className={`text-xs font-bold ${venue.priceRange === 'Budget' ? 'text-green-600 dark:text-green-400' :
-                                                    venue.priceRange === 'Mid-range' ? 'text-orange-655 dark:text-orange-400' :
+                                                    venue.priceRange === 'Mid-range' ? 'text-orange-600 dark:text-orange-400' :
                                                         'text-purple-600 dark:text-purple-400'
                                                     }`}>
                                                     {venue.priceRange}
@@ -217,7 +217,7 @@ const Nightlife: React.FC = () => {
                                         <div className="p-6 flex-grow flex flex-col justify-between">
                                             <div>
                                                 <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2 line-clamp-1">{venue.name}</h3>
-                                                <p className="text-gray-600 dark:text-gray-350 mb-4 line-clamp-2 text-sm leading-relaxed">{venue.description}</p>
+                                                <p className="text-gray-600 dark:text-gray-300 mb-4 line-clamp-2 text-sm leading-relaxed">{venue.description}</p>
 
                                                 <div className="flex items-center justify-between mb-4">
                                                     <div className="flex items-center space-x-1 text-gray-500 dark:text-gray-400 max-w-[170px] truncate">
@@ -231,7 +231,7 @@ const Nightlife: React.FC = () => {
                                                     </div>
                                                 </div>
 
-                                                <div className="flex items-center space-x-1 text-gray-500 dark:text-gray-405 text-xs mb-4">
+                                                <div className="flex items-center space-x-1 text-gray-500 dark:text-gray-400 text-xs mb-4">
                                                     <Clock className="h-4 w-4 shrink-0" />
                                                     <span>{venue.openingHours}</span>
                                                 </div>
@@ -268,7 +268,7 @@ const Nightlife: React.FC = () => {
                             <div className="text-center py-16">
                                 <Filter className="h-16 w-16 text-gray-400 mx-auto mb-4" />
                                 <h3 className="text-xl font-semibold text-gray-900 dark:text-white mb-2">No venues found</h3>
-                                <p className="text-gray-650 dark:text-gray-400">Try adjusting your search criteria or filters</p>
+                                <p className="text-gray-600 dark:text-gray-400">Try adjusting your search criteria or filters</p>
                             </div>
                         )}
                     </>

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CULINARY_EXPERIENCES } from '../data/culinaryData';
 import { CulinaryExperience } from '../types';
-import { Utensils, Star, MapPin, CheckCircle2, X, Loader, Download, Printer, Store } from 'lucide-react';
+import { Utensils, Star, MapPin, CheckCircle2, X, Loader, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
