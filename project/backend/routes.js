@@ -56,11 +56,10 @@ function saveFallbackData() {
 // Expose globally or at least in module scope so it's accessible
 global.saveFallbackData = saveFallbackData;
 
-// Seed initial fallback data if empty
-if (usersMemoryStore.length === 0) {
-  usersMemoryStore.push(...[
+// Seed initial demo accounts by email if missing (never overwrite existing/registered users)
+const defaultSeedUsers = [
   {
-    id: 1,
+    id: 1001,
     full_name: 'System Administrator',
     email: 'admin@sushegaadgoa.com',
     password_hash: 'HASH_PLACEHOLDER',
@@ -72,7 +71,7 @@ if (usersMemoryStore.length === 0) {
     created_at: new Date().toISOString()
   },
   {
-    id: 2,
+    id: 1002,
     full_name: 'Goa Traveler',
     email: 'demo@goa.com',
     password_hash: 'HASH_PLACEHOLDER',
@@ -84,7 +83,7 @@ if (usersMemoryStore.length === 0) {
     created_at: new Date().toISOString()
   },
   {
-    id: 3,
+    id: 1003,
     full_name: 'Verified Local Guide',
     email: 'guide@goa.com',
     password_hash: 'HASH_PLACEHOLDER',
@@ -94,17 +93,112 @@ if (usersMemoryStore.length === 0) {
     bio: 'Certified heritage walk and eco-tour guide',
     has_premium_access: 1,
     created_at: new Date().toISOString()
+  },
+  {
+    id: 1004,
+    full_name: 'Goa Beach Shack Partner',
+    email: 'vendor@shackgoa.com',
+    password_hash: 'HASH_PLACEHOLDER',
+    role: 'vendor',
+    phone: '+91 9823445566',
+    location: 'Anjuna Beach, North Goa',
+    bio: 'Beach Shack & Dining Partner on Sushegaad GOA',
+    has_premium_access: 1,
+    created_at: new Date().toISOString()
+  },
+  {
+    id: 1005,
+    full_name: 'Goa Fleet Rental Partner',
+    email: 'rental@goa.com',
+    password_hash: 'HASH_PLACEHOLDER',
+    role: 'rental',
+    phone: '+91 9823778899',
+    location: 'Calangute & Panaji Hub, Goa',
+    bio: 'Self-Drive Car & Scooter Rental Fleet Partner',
+    has_premium_access: 1,
+    created_at: new Date().toISOString()
   }
-]);
+];
+
+for (const seedUser of defaultSeedUsers) {
+  if (!usersMemoryStore.some(u => (u.email || '').toLowerCase() === seedUser.email)) {
+    usersMemoryStore.push(seedUser);
+  }
 }
+
 (async () => {
   try {
     const adminHash = await bcrypt.hash('admin123', 10);
     const demoHash = await bcrypt.hash('password123', 10);
-    usersMemoryStore[0].password_hash = adminHash;
-    usersMemoryStore[1].password_hash = demoHash;
-    usersMemoryStore[2].password_hash = demoHash;
-  } catch (err) {}
+    for (const u of usersMemoryStore) {
+      if (u.password_hash === 'HASH_PLACEHOLDER') {
+        u.password_hash = u.email === 'admin@sushegaadgoa.com' ? adminHash : demoHash;
+      }
+    }
+
+    // Ensure seeded role accounts exist in MySQL/TiDB so tokens & dashboards stay consistent
+    const conn = await pool.getConnection();
+    try {
+      await conn.execute(
+        "ALTER TABLE vendor_listings MODIFY COLUMN status ENUM('Pending Review','Active','Rejected','Seasonal Pause') DEFAULT 'Pending Review'"
+      ).catch(() => {});
+      await conn.execute(
+        `CREATE TABLE IF NOT EXISTS rental_vehicles (
+          id VARCHAR(100) PRIMARY KEY,
+          vendor_user_id INT NULL,
+          name VARCHAR(255) NOT NULL,
+          category VARCHAR(50) NOT NULL,
+          category_label VARCHAR(100) NOT NULL,
+          badge VARCHAR(100) NULL,
+          image VARCHAR(500) NULL,
+          daily_price DECIMAL(10,2) NOT NULL,
+          hourly_price DECIMAL(10,2) NULL,
+          engine_cc VARCHAR(100) NULL,
+          transmission VARCHAR(50) DEFAULT 'Manual',
+          mileage VARCHAR(100) NULL,
+          deposit DECIMAL(10,2) DEFAULT 1000.00,
+          seating_capacity INT DEFAULT 2,
+          fuel_type VARCHAR(50) DEFAULT 'Petrol',
+          hub VARCHAR(150) DEFAULT 'Calangute Beach Central',
+          status ENUM('Available','Rented Out','Maintenance') DEFAULT 'Available',
+          rating DECIMAL(3,2) DEFAULT 4.80,
+          review_count INT DEFAULT 0,
+          features_json TEXT NULL,
+          popular_for VARCHAR(255) NULL,
+          description TEXT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        )`
+      ).catch(() => {});
+      await ensurePaymentTransactionsTable(conn).catch(() => {});
+
+      for (const seed of defaultSeedUsers) {
+        const hashToUse = seed.email === 'admin@sushegaadgoa.com' ? adminHash : demoHash;
+        await conn.execute(
+          'INSERT IGNORE INTO users (full_name, email, password_hash, role, phone, location, bio, has_premium_access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+          [seed.full_name, seed.email, hashToUse, seed.role, seed.phone, seed.location, seed.bio, seed.has_premium_access]
+        );
+        const [rows] = await conn.execute('SELECT id, role FROM users WHERE LOWER(TRIM(email)) = ?', [seed.email]);
+        if (rows.length > 0) {
+          const memMatch = usersMemoryStore.find(m => (m.email || '').toLowerCase() === seed.email);
+          if (memMatch) memMatch.id = rows[0].id;
+          if (seed.role === 'guide') {
+            const [gRows] = await conn.execute('SELECT id FROM guides WHERE user_id = ? OR LOWER(TRIM(email)) = ?', [rows[0].id, seed.email]);
+            if (gRows.length === 0) {
+              await conn.execute(
+                'INSERT INTO guides (name, email, phone, contact, specialty, languages, status, user_id, experience_years, whatsapp_number, is_verified, created_at) VALUES (?, ?, ?, ?, ?, ?, "available", ?, 5, ?, 1, NOW())',
+                [seed.full_name, seed.email, seed.phone, seed.phone, 'Heritage Walks, Beaches & Eco-Tours', 'English, Hindi, Konkani', rows[0].id, seed.phone]
+              );
+            }
+          }
+        }
+      }
+      saveFallbackData();
+    } finally {
+      conn.release();
+    }
+  } catch (err) {
+    console.warn('[Seed Sync Notice]:', err.message);
+  }
 })();
 
 
@@ -122,7 +216,7 @@ router.get('/health', async (req, res) => {
       service: 'Sushegaad GOA Backend API',
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
-      n8n_automation: process.env.N8N_WEBHOOK_URL ? 'configured' : 'disabled'
+      n8n_automation: (process.env.N8N_WEBHOOK_URL || process.env.N8N_BOOKING_WEBHOOK_URL || process.env.N8N_CONTACT_WEBHOOK_URL) ? 'configured' : 'disabled'
     });
   } catch (err) {
     res.status(500).json({ status: 'unhealthy', error: err.message });
@@ -140,8 +234,9 @@ router.post('/contact', async (req, res) => {
     console.log(`[Contact Form Received] From: ${name} <${email}> | Subject: ${subject || 'General Inquiry'}`);
     
     // Dispatch async webhook notification to n8n if webhook URL is configured
-    if (process.env.N8N_WEBHOOK_URL) {
-      axios.post(process.env.N8N_WEBHOOK_URL, {
+    const contactWebhookUrl = process.env.N8N_CONTACT_WEBHOOK_URL || process.env.N8N_WEBHOOK_URL;
+    if (contactWebhookUrl) {
+      axios.post(contactWebhookUrl, {
         event: 'contact_form_submitted',
         data: { name, email, phone, subject, message, timestamp: new Date().toISOString() }
       }).catch(err => console.error('[n8n Webhook Error]:', err.message));
@@ -165,41 +260,49 @@ router.post('/register', async (req, res) => {
   }
 
   const cleanEmail = email.toLowerCase().trim();
+  const cleanName = String(fullName).trim();
 
   try {
     const conn = await pool.getConnection();
-    const [existing] = await conn.execute('SELECT id FROM users WHERE email = ?', [cleanEmail]);
-    if (existing.length > 0) {
+    try {
+      const [existing] = await conn.execute('SELECT id FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
+      if (existing.length > 0) {
+        return res.status(409).json({ message: 'Email already registered' });
+      }
+      const passwordHash = await bcrypt.hash(password, 10);
+      const [insertRes] = await conn.execute(
+        "INSERT INTO users (full_name, email, password_hash, role, created_at) VALUES (?, ?, ?, 'user', NOW())",
+        [cleanName, cleanEmail, passwordHash]
+      );
+
+      // Keep local fallback store synchronized and persisted to disk
+      const existingMemIdx = usersMemoryStore.findIndex(u => (u.email || '').toLowerCase().trim() === cleanEmail);
+      const memRecord = {
+        id: insertRes?.insertId || Date.now(),
+        full_name: cleanName,
+        email: cleanEmail,
+        password_hash: passwordHash,
+        role: 'user',
+        phone: '',
+        location: 'Goa, India',
+        bio: '',
+        has_premium_access: 0,
+        created_at: new Date().toISOString()
+      };
+      if (existingMemIdx >= 0) usersMemoryStore[existingMemIdx] = memRecord;
+      else usersMemoryStore.push(memRecord);
+      saveFallbackData();
+
+      return res.status(201).json({ message: 'User registered successfully' });
+    } finally {
       conn.release();
-      return res.status(409).json({ message: 'Email already registered' });
     }
-    const passwordHash = await bcrypt.hash(password, 10);
-    await conn.execute(
-      "INSERT INTO users (full_name, email, password_hash, role, created_at) VALUES (?, ?, ?, 'user', NOW())",
-      [fullName, cleanEmail, passwordHash]
-    );
-    conn.release();
-
-    usersMemoryStore.push({
-      id: Date.now(),
-      full_name: fullName,
-      email: cleanEmail,
-      password_hash: passwordHash,
-      role: 'user',
-      phone: '',
-      location: 'Goa, India',
-      bio: '',
-      has_premium_access: 0,
-      created_at: new Date().toISOString()
-    });
-
-    return res.status(201).json({ message: 'User registered successfully' });
   } catch (error) {
-    console.warn('[DB Fallback] Register using memory store:', error.message);
+    console.warn('[DB Fallback] Register using persistent fallback store:', error.message);
   }
 
-  // Memory Store Fallback
-  const existingMem = usersMemoryStore.find(u => u.email.toLowerCase() === cleanEmail);
+  // Persistent File/Memory Store Fallback
+  const existingMem = usersMemoryStore.find(u => (u.email || '').toLowerCase().trim() === cleanEmail);
   if (existingMem) {
     return res.status(409).json({ message: 'Email already registered' });
   }
@@ -207,7 +310,7 @@ router.post('/register', async (req, res) => {
   const passwordHash = await bcrypt.hash(password, 10);
   const newMemUser = {
     id: Date.now(),
-    full_name: fullName,
+    full_name: cleanName,
     email: cleanEmail,
     password_hash: passwordHash,
     role: 'user',
@@ -218,6 +321,7 @@ router.post('/register', async (req, res) => {
     created_at: new Date().toISOString()
   };
   usersMemoryStore.push(newMemUser);
+  saveFallbackData();
   return res.status(201).json({ message: 'User registered successfully' });
 });
 
@@ -230,20 +334,25 @@ router.post('/login', async (req, res) => {
 
   const cleanEmail = email.toLowerCase().trim();
   let user = null;
+  let foundInDb = false;
 
   try {
     const conn = await pool.getConnection();
-    const [rows] = await conn.execute('SELECT * FROM users WHERE email = ?', [cleanEmail]);
-    conn.release();
-    if (rows.length > 0) {
-      user = rows[0];
+    try {
+      const [rows] = await conn.execute('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
+      if (rows.length > 0) {
+        user = rows[0];
+        foundInDb = true;
+      }
+    } finally {
+      conn.release();
     }
   } catch (error) {
     console.warn('[DB Fallback] Login using memory store:', error.message);
   }
 
   if (!user) {
-    user = usersMemoryStore.find(u => u.email.toLowerCase() === cleanEmail);
+    user = usersMemoryStore.find(u => (u.email || '').toLowerCase().trim() === cleanEmail);
   }
 
   if (!user) {
@@ -261,10 +370,26 @@ router.post('/login', async (req, res) => {
     return res.status(401).json({ message: 'Invalid credentials' });
   }
 
+  // If user registered offline/fallback earlier and DB is now online, sync them into DB permanently
+  if (!foundInDb) {
+    try {
+      const conn = await pool.getConnection();
+      try {
+        const [ins] = await conn.execute(
+          'INSERT IGNORE INTO users (full_name, email, password_hash, role, phone, location, bio, has_premium_access, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, NOW())',
+          [user.full_name || 'Traveler', cleanEmail, user.password_hash, user.role || 'user', user.phone || null, user.location || 'Goa, India', user.bio || null, user.has_premium_access ? 1 : 0]
+        );
+        if (ins?.insertId) user.id = ins.insertId;
+      } finally {
+        conn.release();
+      }
+    } catch {}
+  }
+
   const token = jwt.sign(
     { userId: user.id, email: user.email, role: user.role || 'user' },
     jwtSecret,
-    { expiresIn: '24h' }
+    { expiresIn: '90d' }
   );
   return res.json({ token, role: user.role || 'user' });
 });
@@ -296,7 +421,7 @@ router.post('/admin/login', async (req, res) => {
     const conn = await pool.getConnection();
     let rows;
     try {
-      [rows] = await conn.execute('SELECT * FROM users WHERE email = ?', [cleanEmail]);
+      [rows] = await conn.execute('SELECT * FROM users WHERE LOWER(TRIM(email)) = ?', [cleanEmail]);
     } finally {
       conn.release();
     }
@@ -333,7 +458,7 @@ router.post('/admin/login', async (req, res) => {
   const token = jwt.sign(
     { userId: user.id, email: user.email, role: user.role },
     jwtSecret,
-    { expiresIn: '24h' }
+    { expiresIn: '90d' }
   );
   return res.json({ token, role: user.role });
 });
@@ -499,7 +624,10 @@ router.get('/profile', authenticateToken, async (req, res) => {
   try {
     const conn = await pool.getConnection();
 
-    const [rows] = await conn.execute('SELECT id, full_name, email, phone, location, bio, role, has_premium_access, created_at, profile_picture FROM users WHERE id = ? OR email = ?', [userId, userEmail]);
+    const cleanEmail = (userEmail || '').toLowerCase().trim();
+    const [rows] = cleanEmail
+      ? await conn.execute('SELECT id, full_name, email, phone, location, bio, role, has_premium_access, created_at, profile_picture FROM users WHERE LOWER(TRIM(email)) = ? LIMIT 1', [cleanEmail])
+      : await conn.execute('SELECT id, full_name, email, phone, location, bio, role, has_premium_access, created_at, profile_picture FROM users WHERE id = ? LIMIT 1', [userId]);
     conn.release();
     if (rows.length > 0) {
       return res.json(rows[0]);
@@ -1235,6 +1363,18 @@ const fallbackToursList = [
   }
 ];
 
+function resolveTourFallback(tourId) {
+  return fallbackToursList.find(t => String(t.id) === String(tourId)) || null;
+}
+
+function resolveTourTitle(rawTitle, tourId) {
+  if (rawTitle && rawTitle !== 'Unknown Tour' && rawTitle !== 'Unknown Booking' && rawTitle !== 'Booking Details Unavailable') {
+    return rawTitle;
+  }
+  const fb = resolveTourFallback(tourId);
+  return fb?.title || 'Goa Tour Experience';
+}
+
 // Get all tours
 router.get('/tours', async (req, res) => {
   try {
@@ -1314,7 +1454,7 @@ router.get('/tours/:id', async (req, res) => {
 
 // Create booking (protected, initialized with Razorpay payment details)
 router.post('/bookings', authenticateToken, async (req, res) => {
-  const { tourId, bookingDate, totalPrice, guests } = req.body;
+  const { tourId, bookingDate, totalPrice, guests, tourTitle: clientTourTitle } = req.body;
   if (!tourId || !bookingDate || !totalPrice) {
     return res.status(400).json({ message: 'Missing required fields' });
   }
@@ -1322,13 +1462,14 @@ router.post('/bookings', authenticateToken, async (req, res) => {
     const conn = await pool.getConnection();
 
     // Fetch tour/place title for snapshot
-    let tourTitle = 'Unknown Booking';
+    const fbTour = resolveTourFallback(tourId);
+    let tourTitle = clientTourTitle || fbTour?.title || 'Goa Tour Experience';
     if (String(tourId).startsWith('osm-')) {
       const [places] = await conn.execute('SELECT name FROM realtime_places_cache WHERE id = ?', [tourId]);
-      tourTitle = places.length > 0 ? places[0].name : 'Live Place Reservation';
+      if (places.length > 0 && places[0].name) tourTitle = places[0].name;
     } else {
       const [tours] = await conn.execute('SELECT title, destination_id FROM tours WHERE id = ?', [tourId]);
-      tourTitle = tours.length > 0 ? tours[0].title : 'Unknown Tour';
+      if (tours.length > 0 && tours[0].title) tourTitle = tours[0].title;
     }
 
     // Fetch user details for email prefills
@@ -1383,7 +1524,7 @@ router.post('/bookings', authenticateToken, async (req, res) => {
       booking_date: typeof bookingDate !== 'undefined' ? bookingDate : new Date().toISOString(),
       total_price: typeof totalPrice !== 'undefined' ? totalPrice : 100,
       guests: typeof guests !== 'undefined' ? guests : 1,
-      booked_tour_title: 'Tour Reservation',
+      booked_tour_title: (typeof clientTourTitle !== 'undefined' && clientTourTitle) || resolveTourFallback(typeof tourId !== 'undefined' ? tourId : '1')?.title || 'Goa Tour Experience',
       status: 'pending',
       created_at: new Date().toISOString()
     });
@@ -1463,6 +1604,29 @@ router.post('/payments/verify', authenticateToken, async (req, res) => {
       }).catch(err => console.error('Failed to trigger n8n booking webhook:', err.message));
     }
 
+    // Record unified payment transaction
+    try {
+      await ensurePaymentTransactionsTable(conn);
+      await conn.execute(
+        `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, details_json, amount, razorpay_order_id, razorpay_payment_id, status)
+         VALUES (?, ?, 'tour', ?, ?, ?, ?, ?, ?, ?, 'Paid')
+         ON DUPLICATE KEY UPDATE status = 'Paid', razorpay_payment_id = VALUES(razorpay_payment_id)`,
+        [
+          `TOUR-${bookingId}`,
+          req.user.userId,
+          booking.booked_tour_title || 'Goa Tour Booking',
+          user ? user.full_name : 'Customer',
+          user ? user.email : (req.user.email || ''),
+          JSON.stringify({ bookingId, bookingDate: booking.booking_date, guests: booking.guests || 1 }),
+          booking.total_price || 0,
+          razorpayOrderId,
+          razorpayPaymentId
+        ]
+      );
+    } catch (ptErr) {
+      console.warn('[Tour Payment Transaction Notice]:', ptErr.message);
+    }
+
     conn.release();
     res.json({ success: true, message: 'Payment verified and booking confirmed successfully!' });
     } catch (error) {
@@ -1509,7 +1673,18 @@ router.get('/bookings', authenticateToken, async (req, res) => {
       ORDER BY b.created_at DESC
     `, [req.user.userId]);
     conn.release();
-    res.json(rows);
+    const enrichedRows = rows.map(r => {
+      const fb = resolveTourFallback(r.tour_id);
+      return {
+        ...r,
+        tour_title: resolveTourTitle(r.tour_title, r.tour_id),
+        image_url: r.image_url || fb?.image_url || '',
+        tour_description: r.tour_description || fb?.description || '',
+        duration_hours: r.duration_hours || fb?.duration_hours || 4,
+        location: r.location || fb?.destination_name || fb?.region || 'Goa'
+      };
+    });
+    res.json(enrichedRows);
   } catch (error) {
     console.warn('[DB Fallback] Get bookings using memory store:', error.message);
     const userBookings = bookingsMemoryStore.filter(b => b.user_id === (req.user ? req.user.userId : 1)).map(b => ({
@@ -1747,27 +1922,30 @@ router.get('/admin/analytics', authenticateToken, verifyAdmin, async (req, res) 
 
     // Total Users
     const [userRows] = await conn.execute('SELECT COUNT(*) as count FROM users');
-    const totalUsers = userRows[0].count;
+    const totalUsers = Number(userRows[0]?.count || 0);
 
-    // Total Bookings
-    const [bookingRows] = await conn.execute('SELECT COUNT(*) as count FROM bookings');
-    const totalBookings = bookingRows[0].count;
+    // Total Tour Bookings + Rental Bookings
+    const [bookingRows] = await conn.execute('SELECT COUNT(*) as count, COALESCE(SUM(CASE WHEN status != "cancelled" THEN total_price ELSE 0 END), 0) as total FROM bookings');
+    const [rentalRows] = await conn.execute('SELECT COUNT(*) as count, COALESCE(SUM(CASE WHEN LOWER(status) != "cancelled" THEN total_amount ELSE 0 END), 0) as total FROM rental_bookings');
+    let extraPayTotal = 0;
+    try {
+      const [payRows] = await conn.execute('SELECT COALESCE(SUM(amount), 0) as total FROM payment_transactions WHERE category IN ("marketplace","bundle","culinary") AND LOWER(status) = "paid"');
+      extraPayTotal = Number(payRows[0]?.total || 0);
+    } catch {}
 
-    // Total Revenue
-    const [revenueRows] = await conn.execute('SELECT SUM(total_price) as total FROM bookings');
-    const totalRevenue = revenueRows[0].total || 0;
+    const totalBookings = Number(bookingRows[0]?.count || 0) + Number(rentalRows[0]?.count || 0);
+    const totalRevenue = Number(bookingRows[0]?.total || 0) + Number(rentalRows[0]?.total || 0) + extraPayTotal;
 
     conn.release();
 
     res.json({
       totalUsers,
       totalBookings,
-      totalRevenue: parseFloat(totalRevenue)
+      totalRevenue
     });
   } catch (error) {
     console.error('Admin Analytics error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    res.json({ totalUsers: 0, totalBookings: 0, totalRevenue: 0 });
   }
 });
 
@@ -1873,15 +2051,15 @@ router.get('/admin/bookings', authenticateToken, verifyAdmin, async (req, res) =
   try {
     const conn = await pool.getConnection();
     const [rows] = await conn.execute(`
-      SELECT b.id, b.booking_date, b.total_price, b.created_at, b.status,
+      SELECT b.id, b.tour_id, b.booked_tour_title, b.booking_date, b.total_price, b.created_at, b.status,
              b.user_id,
              u.full_name as user_name,
              t.title as tour_title,
              g.name as guide_name,
              g.id as guide_id
       FROM bookings b
-      JOIN users u ON b.user_id = u.id
-      JOIN tours t ON b.tour_id = t.id
+      LEFT JOIN users u ON b.user_id = u.id
+      LEFT JOIN tours t ON b.tour_id = t.id
       LEFT JOIN guides g ON b.guide_id = g.id
       ORDER BY b.created_at DESC
     `);
@@ -1894,10 +2072,10 @@ router.get('/admin/bookings', authenticateToken, verifyAdmin, async (req, res) =
       total_price: b.total_price,
       status: b.status || 'confirmed',
       user_profiles: {
-        full_name: b.user_name
+        full_name: b.user_name || 'Traveler'
       },
       tours: {
-        title: b.tour_title
+        title: resolveTourTitle(b.tour_title || b.booked_tour_title, b.tour_id)
       },
       guide: b.guide_id ? {
         id: b.guide_id,
@@ -2307,15 +2485,19 @@ router.get('/guide/dashboard', authenticateToken, async (req, res) => {
     const [portfolio] = await conn.execute('SELECT * FROM guide_portfolio WHERE guide_id = ? ORDER BY created_at DESC', [guide.id]);
 
     // Get Recent Assigned Bookings
-    const [bookings] = await conn.execute(`
-      SELECT b.*, t.title as tour_title, u.full_name as user_name, u.phone as user_contact
+    const [rawBookings] = await conn.execute(`
+      SELECT b.*, t.title as joined_tour_title, u.full_name as user_name, u.phone as user_contact
       FROM bookings b
-      JOIN tours t ON b.tour_id = t.id
-      JOIN users u ON b.user_id = u.id
+      LEFT JOIN tours t ON b.tour_id = t.id
+      LEFT JOIN users u ON b.user_id = u.id
       WHERE b.guide_id = ?
       ORDER BY b.booking_date ASC
       LIMIT 10
     `, [guide.id]);
+    const bookings = rawBookings.map(b => ({
+      ...b,
+      tour_title: resolveTourTitle(b.joined_tour_title || b.booked_tour_title, b.tour_id)
+    }));
 
     conn.release();
     res.json({
@@ -2586,7 +2768,7 @@ For EVERY activity, you MUST estimate a realistic 'budget' range (e.g. "₹500 -
 Format the output as JSON matching the schema.`;
 
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: 'POST',
             headers: {
@@ -2717,6 +2899,171 @@ Format the output as JSON matching the schema.`;
   }
 });
 
+// --- CUSTOMER CUSTOM ITINERARY ARRANGEMENT REQUEST ---
+const itineraryRequestsMemoryStore = [];
+
+router.post('/ai/request-arrangement', async (req, res) => {
+  const { name, email, phone, startDate, travelers, days, budget, interests, notes, itinerary } = req.body;
+
+  if (!name || !email || !phone || !Array.isArray(itinerary) || itinerary.length === 0) {
+    return res.status(400).json({ message: 'Name, email, phone, and a generated itinerary are required.' });
+  }
+
+  const requestId = `ITN-${Date.now().toString().slice(-6)}`;
+  const travelerCount = parseInt(travelers, 10) || 1;
+  const dayCount = parseInt(days, 10) || itinerary.length;
+
+  const formattedDays = itinerary.map(day => {
+    const acts = (day.activities || [])
+      .map(a => `  - ${a.time || ''}: ${a.place || ''} [${a.budget || 'N/A'} | ${a.distance || 'N/A'}]\n    ${a.description || ''}`)
+      .join('\n');
+    return `${day.title || `Day ${day.day}`}\n${acts}`;
+  }).join('\n\n');
+
+  const formattedSummary = [
+    `Request ID: ${requestId}`,
+    `Travelers: ${travelerCount} | Duration: ${dayCount} Days | Budget: ${budget || 'Flexible'}`,
+    startDate ? `Preferred Start Date: ${startDate}` : null,
+    interests ? `Interests: ${interests}` : null,
+    notes ? `Customer Needs / Notes: ${notes}` : null,
+    '',
+    '--- Requested Itinerary ---',
+    formattedDays
+  ].filter(Boolean).join('\n');
+
+  const record = {
+    request_id: requestId,
+    customer_name: name,
+    customer_email: email,
+    customer_phone: phone,
+    start_date: startDate || null,
+    travelers: travelerCount,
+    days: dayCount,
+    budget: budget || '',
+    interests: interests || '',
+    notes: notes || '',
+    itinerary,
+    status: 'Pending Review',
+    created_at: new Date().toISOString()
+  };
+
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS itinerary_requests (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        request_id VARCHAR(50) NOT NULL UNIQUE,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_email VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(50) NOT NULL,
+        start_date VARCHAR(50) DEFAULT NULL,
+        travelers INT DEFAULT 1,
+        days INT DEFAULT 1,
+        budget VARCHAR(100) DEFAULT NULL,
+        interests VARCHAR(500) DEFAULT NULL,
+        notes TEXT,
+        itinerary_json LONGTEXT NOT NULL,
+        status VARCHAR(50) DEFAULT 'Pending Review',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+
+    await conn.execute(
+      `INSERT INTO itinerary_requests (request_id, customer_name, customer_email, customer_phone, start_date, travelers, days, budget, interests, notes, itinerary_json, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [requestId, name, email, phone, startDate || null, travelerCount, dayCount, budget || '', interests || '', notes || '', JSON.stringify(itinerary), 'Pending Review']
+    );
+
+    await conn.execute(
+      `INSERT INTO contact_messages (name, email, phone, subject, message, created_at)
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+      [name, email, phone, `Trip Arrangement (${requestId})`, formattedSummary]
+    );
+  } catch (dbErr) {
+    console.warn('[Itinerary Request DB Notice]: Saved to memory fallback:', dbErr.message);
+    itineraryRequestsMemoryStore.unshift(record);
+  } finally {
+    if (conn) conn.release();
+  }
+
+  emailService.sendItineraryRequestEmail({
+    requestId,
+    name,
+    email,
+    phone,
+    startDate,
+    travelers: travelerCount,
+    days: dayCount,
+    budget,
+    interests,
+    notes,
+    itinerary
+  }).catch(err => console.error('Itinerary request email error:', err.message));
+
+  const webhookUrl = process.env.N8N_CONTACT_WEBHOOK_URL || process.env.N8N_WEBHOOK_URL;
+  if (webhookUrl) {
+    axios.post(webhookUrl, {
+      event: 'itinerary_arrangement_requested',
+      data: record
+    }).catch(err => console.error('[n8n Webhook Error]:', err.message));
+  }
+
+  res.status(201).json({
+    success: true,
+    requestId,
+    message: `Itinerary submitted (${requestId})! Our team will arrange your trip and contact you shortly.`
+  });
+});
+
+router.get('/admin/itinerary-requests', authenticateToken, verifyAdmin, async (req, res) => {
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS itinerary_requests (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        request_id VARCHAR(50) NOT NULL UNIQUE,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_email VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(50) NOT NULL,
+        start_date VARCHAR(50) DEFAULT NULL,
+        travelers INT DEFAULT 1,
+        days INT DEFAULT 1,
+        budget VARCHAR(100) DEFAULT NULL,
+        interests VARCHAR(500) DEFAULT NULL,
+        notes TEXT,
+        itinerary_json LONGTEXT NOT NULL,
+        status VARCHAR(50) DEFAULT 'Pending Review',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    const [rows] = await conn.execute('SELECT * FROM itinerary_requests ORDER BY created_at DESC');
+    res.json(rows);
+  } catch (err) {
+    console.warn('Fetch itinerary requests fallback:', err.message);
+    res.json(itineraryRequestsMemoryStore);
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
+router.put('/admin/itinerary-requests/:id/status', authenticateToken, verifyAdmin, async (req, res) => {
+  const { id } = req.params;
+  const { status } = req.body;
+  if (!status) return res.status(400).json({ message: 'Status is required' });
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await conn.execute('UPDATE itinerary_requests SET status = ? WHERE id = ? OR request_id = ?', [status, id, id]);
+    res.json({ success: true, message: 'Status updated' });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to update status' });
+  } finally {
+    if (conn) conn.release();
+  }
+});
+
 // --- REAL-TIME AI CHATBOT ROUTE ---
 router.post('/chatbot/query', async (req, res) => {
   const { message, history } = req.body;
@@ -2725,23 +3072,23 @@ router.post('/chatbot/query', async (req, res) => {
   }
 
   try {
-    const conn = await pool.getConnection();
-
     // 1. Retrieve real-time data from database
     let tours = [];
     let destinations = [];
     let events = [];
+    let conn = null;
     try {
+      conn = await pool.getConnection();
       const [tRows] = await conn.execute('SELECT id, title, price, category, rating FROM tours LIMIT 10');
       tours = tRows;
       const [dRows] = await conn.execute('SELECT id, name, region, category FROM destinations LIMIT 15');
       destinations = dRows;
-      const [eRows] = await conn.execute('SELECT title, date, location FROM events LIMIT 5');
+      const [eRows] = await conn.execute('SELECT title, start_date AS date, location FROM events LIMIT 5');
       events = eRows;
     } catch (dbErr) {
       console.log('Database query warning in chatbot route:', dbErr.message);
     } finally {
-      conn.release();
+      if (conn) conn.release();
     }
 
     // 2. Fetch live web search / local business info from OpenWebNinja (RapidAPI) if message asks for local places
@@ -2788,7 +3135,7 @@ Instructions:
 - DO NOT use text emojis in your answer. Keep formatting clean and professional.`;
 
         const geminiRes = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`,
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -3456,9 +3803,25 @@ const reviewsPool = {
   ]
 };
 
-// GET Real-time places from Overpass API (with DB caching & fallback)
+// GET Real-time places from Overpass API (with memory + DB caching & fallback)
+const realtimePlacesMemCache = new Map();
+const REALTIME_CACHE_TTL_MS = 15 * 60 * 1000;
+
 router.get('/realtime/places', async (req, res) => {
   const { category, region, search } = req.query;
+  const cacheKey = String(category || 'all');
+  const cached = realtimePlacesMemCache.get(cacheKey);
+  if (cached && Date.now() - cached.timestamp < REALTIME_CACHE_TTL_MS) {
+    let hit = cached.data;
+    if (region && region !== 'all') {
+      hit = hit.filter(p => (p.region || '').toLowerCase() === String(region).toLowerCase());
+    }
+    if (search) {
+      const q = String(search).toLowerCase();
+      hit = hit.filter(p => (p.name || '').toLowerCase().includes(q) || (p.location || '').toLowerCase().includes(q));
+    }
+    return res.json(hit);
+  }
   const axios = require('axios');
   
   const firstNames = ['Vikram', 'Sarah', 'Rahul', 'Elena', 'Amit', 'Riya', 'John', 'Pooja', 'Sam', 'Neha', 'Chris', 'Anita', 'Raj', 'Emma'];
@@ -3513,8 +3876,11 @@ out body 300;`;
   let places = [];
 
   try {
-    const response = await axios.get('https://overpass-api.de/api/interpreter', {
+    const response = await axios.request({
+      method: 'get',
+      url: 'https://overpass-api.de/api/interpreter',
       params: { data: query },
+      timeout: 8000,
       headers: {
         'User-Agent': 'GoaTourismPlatform/1.0 (sahilsawant094@gmail.com)'
       }
@@ -4207,6 +4573,9 @@ out body 300;`;
     }
   }
 
+  if (places.length > 0 && (!region || region === 'all') && !search) {
+    realtimePlacesMemCache.set(cacheKey, { timestamp: Date.now(), data: places });
+  }
   res.json(places);
 });
 
@@ -4714,6 +5083,34 @@ router.post('/rentals/book', async (req, res) => {
         newRentalBooking.payment_status
       ]
     );
+    try {
+      const optUser = getOptionalUser(req);
+      await ensurePaymentTransactionsTable(conn);
+      await conn.execute(
+        `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, customer_phone, details_json, amount, razorpay_payment_id, status)
+         VALUES (?, ?, 'rental', ?, ?, ?, ?, ?, ?, ?, 'Paid')
+         ON DUPLICATE KEY UPDATE status = 'Paid', razorpay_payment_id = VALUES(razorpay_payment_id)`,
+        [
+          newRentalBooking.booking_id,
+          optUser?.userId || null,
+          `${newRentalBooking.vehicle_name} (${newRentalBooking.rental_days} Days)`,
+          newRentalBooking.customer_name,
+          newRentalBooking.customer_email,
+          newRentalBooking.customer_phone,
+          JSON.stringify({
+            hub: newRentalBooking.pickup_hub,
+            pickupDate: newRentalBooking.pickup_date,
+            dropoffDate: newRentalBooking.dropoff_date,
+            deposit: newRentalBooking.deposit,
+            license: newRentalBooking.driving_license
+          }),
+          newRentalBooking.total_amount,
+          newRentalBooking.payment_id
+        ]
+      );
+    } catch (ptErr) {
+      console.warn('[Rental Payment Transaction Notice]:', ptErr.message);
+    }
     conn.release();
   } catch (err) {
     // Ignore DB error and fallback to memory store
@@ -4731,8 +5128,8 @@ router.get('/rentals/my-bookings', authenticateToken, async (req, res) => {
   try {
     const conn = await pool.getConnection();
     const [rows] = await conn.execute(
-      'SELECT * FROM rental_bookings WHERE customer_email = ? ORDER BY created_at DESC',
-      [userEmail]
+      'SELECT * FROM rental_bookings WHERE LOWER(TRIM(customer_email)) = LOWER(TRIM(?)) ORDER BY created_at DESC',
+      [userEmail || '']
     );
     conn.release();
     if (rows && rows.length > 0) userRentals = rows;
@@ -4754,6 +5151,235 @@ router.get('/rentals/my-bookings', authenticateToken, async (req, res) => {
   });
 
   res.json(Array.from(mergedMap.values()));
+});
+
+// Real-time Fleet Vehicles Store (DB-first with memory fallback)
+const rentalVehiclesMemoryStore = [];
+
+function mapRentalVehicleRow(row) {
+  let features = [];
+  if (Array.isArray(row.features)) features = row.features;
+  else if (typeof row.features_json === 'string') {
+    try { features = JSON.parse(row.features_json); } catch {}
+  }
+  return {
+    id: row.id,
+    vendorUserId: row.vendor_user_id || null,
+    name: row.name,
+    category: row.category || 'scooter',
+    categoryLabel: row.category_label || row.categoryLabel || 'Scooter',
+    badge: row.badge || 'Partner Fleet Live',
+    image: row.image || 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=800',
+    dailyPrice: Number(row.daily_price ?? row.dailyPrice ?? 500),
+    hourlyPrice: Number(row.hourly_price ?? row.hourlyPrice ?? Math.round(Number(row.daily_price || 500) / 8)),
+    engineCc: row.engine_cc || row.engineCc || 'Standard',
+    transmission: row.transmission || 'Manual',
+    mileage: row.mileage || '45 km/l',
+    deposit: Number(row.deposit ?? 1000),
+    seatingCapacity: Number(row.seating_capacity ?? row.seatingCapacity ?? 2),
+    fuelType: row.fuel_type || row.fuelType || 'Petrol',
+    hub: row.hub || 'Calangute Beach Central',
+    status: row.status || 'Available',
+    rating: Number(row.rating ?? 4.9),
+    reviewCount: Number(row.review_count ?? row.reviewCount ?? 1),
+    features: features.length > 0 ? features : ['GPS Tracked', 'Helmet Included', '24/7 Roadside Assist'],
+    popularFor: row.popular_for || row.popularFor || `Pickup at ${row.hub || 'Goa Hub'}`,
+    description: row.description || `Well-maintained ${row.name} verified by Sushegaad GOA Rental Partner.`,
+    created_at: row.created_at
+  };
+}
+
+// Public & Partner: GET All Rental Vehicles from TiDB
+router.get('/rentals/vehicles', async (req, res) => {
+  const includeAll = req.query.includeAll === 'true';
+  try {
+    const conn = await pool.getConnection();
+    const sql = includeAll
+      ? 'SELECT * FROM rental_vehicles ORDER BY created_at DESC'
+      : "SELECT * FROM rental_vehicles WHERE status = 'Available' ORDER BY created_at DESC";
+    const [rows] = await conn.execute(sql);
+    conn.release();
+    return res.json(rows.map(mapRentalVehicleRow));
+  } catch (err) {
+    const list = includeAll
+      ? rentalVehiclesMemoryStore
+      : rentalVehiclesMemoryStore.filter(v => v.status === 'Available');
+    return res.json(list.map(mapRentalVehicleRow));
+  }
+});
+
+// Rental Partner & Admin: Add New Car / Scooter to TiDB Fleet
+router.post('/rentals/vehicles', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  const email = (req.user?.email || '').toLowerCase();
+  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+    return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
+  }
+
+  const {
+    name, category, categoryLabel, image, dailyPrice, transmission,
+    fuelType, seatingCapacity, hub, engineCc, deposit, mileage, popularFor, description, badge
+  } = req.body;
+
+  if (!name || !dailyPrice) {
+    return res.status(400).json({ message: 'Vehicle name and dailyPrice are required' });
+  }
+
+  const catRaw = (category || '').toLowerCase();
+  const normalizedCategory = ['scooter', 'cruiser', 'sports', 'electric', 'jeep'].includes(catRaw)
+    ? catRaw
+    : (catRaw.includes('suv') || catRaw.includes('jeep') || catRaw.includes('car'))
+    ? 'jeep'
+    : catRaw.includes('ev') || catRaw.includes('electric')
+    ? 'electric'
+    : catRaw.includes('cruiser')
+    ? 'cruiser'
+    : 'scooter';
+
+  const defaultImg = normalizedCategory === 'jeep'
+    ? 'https://images.unsplash.com/photo-1533473359338-05a7c075a9a7?auto=format&fit=crop&q=80&w=900'
+    : 'https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=900';
+
+  const id = `rv-${Date.now()}`;
+  const priceNum = Number(dailyPrice) || 500;
+  const features = ['GPS Enabled', 'Free Helpline', 'Zero Hidden Charges'];
+  const rowObj = {
+    id,
+    vendor_user_id: req.user?.userId || null,
+    name: String(name).trim(),
+    category: normalizedCategory,
+    category_label: categoryLabel || (normalizedCategory === 'jeep' ? '4x4 Jeep / Car' : 'Scooter / Bike'),
+    badge: badge || 'Live Partner Fleet',
+    image: image || defaultImg,
+    daily_price: priceNum,
+    hourly_price: Math.max(50, Math.round(priceNum / 8)),
+    engine_cc: engineCc || (normalizedCategory === 'jeep' ? '1500cc / SUV' : '125cc'),
+    transmission: transmission || (normalizedCategory === 'scooter' ? 'Automatic' : 'Manual'),
+    mileage: mileage || (normalizedCategory === 'jeep' ? '16 km/l' : '45 km/l'),
+    deposit: Number(deposit) || (normalizedCategory === 'jeep' ? 3000 : 1000),
+    seating_capacity: Number(seatingCapacity) || (normalizedCategory === 'jeep' ? 4 : 2),
+    fuel_type: fuelType || (normalizedCategory === 'electric' ? 'Electric' : 'Petrol'),
+    hub: hub || 'Calangute Beach Central',
+    status: 'Available',
+    rating: 4.9,
+    review_count: 1,
+    features_json: JSON.stringify(features),
+    popular_for: popularFor || `Available at ${hub || 'Goa Hub'}`,
+    description: description || `Verified ${String(name).trim()} available for instant pickup across Goa.`
+  };
+
+  rentalVehiclesMemoryStore.unshift(rowObj);
+  try {
+    const conn = await pool.getConnection();
+    await conn.execute(
+      `INSERT INTO rental_vehicles
+       (id, vendor_user_id, name, category, category_label, badge, image, daily_price, hourly_price, engine_cc, transmission, mileage, deposit, seating_capacity, fuel_type, hub, status, rating, review_count, features_json, popular_for, description)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Available', ?, ?, ?, ?, ?)`,
+      [
+        rowObj.id, rowObj.vendor_user_id, rowObj.name, rowObj.category, rowObj.category_label,
+        rowObj.badge, rowObj.image, rowObj.daily_price, rowObj.hourly_price, rowObj.engine_cc,
+        rowObj.transmission, rowObj.mileage, rowObj.deposit, rowObj.seating_capacity, rowObj.fuel_type,
+        rowObj.hub, rowObj.rating, rowObj.review_count, rowObj.features_json, rowObj.popular_for, rowObj.description
+      ]
+    );
+    conn.release();
+  } catch (err) {
+    console.warn('[Rental Vehicle DB Insert Notice]:', err.message);
+  }
+
+  res.status(201).json({ success: true, vehicle: mapRentalVehicleRow(rowObj) });
+});
+
+// Rental Partner & Admin: Update Vehicle Status / Price / Hub
+router.put('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  const email = (req.user?.email || '').toLowerCase();
+  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  const { id } = req.params;
+  const { status, dailyPrice, hub } = req.body;
+
+  const mem = rentalVehiclesMemoryStore.find(v => v.id === id);
+  if (mem) {
+    if (status) mem.status = status;
+    if (dailyPrice !== undefined) mem.daily_price = Number(dailyPrice);
+    if (hub) mem.hub = hub;
+  }
+
+  try {
+    const conn = await pool.getConnection();
+    const sets = [];
+    const params = [];
+    if (status) { sets.push('status = ?'); params.push(status); }
+    if (dailyPrice !== undefined) { sets.push('daily_price = ?'); params.push(Number(dailyPrice)); }
+    if (hub) { sets.push('hub = ?'); params.push(hub); }
+    if (sets.length > 0) {
+      params.push(id);
+      await conn.execute(`UPDATE rental_vehicles SET ${sets.join(', ')} WHERE id = ?`, params);
+    }
+    conn.release();
+  } catch (err) {}
+
+  res.json({ success: true, id, status });
+});
+
+// Rental Partner & Admin: Remove Vehicle from Fleet
+router.delete('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  const email = (req.user?.email || '').toLowerCase();
+  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  const { id } = req.params;
+  const idx = rentalVehiclesMemoryStore.findIndex(v => v.id === id);
+  if (idx !== -1) rentalVehiclesMemoryStore.splice(idx, 1);
+
+  try {
+    const conn = await pool.getConnection();
+    await conn.execute('DELETE FROM rental_vehicles WHERE id = ?', [id]);
+    conn.release();
+  } catch (err) {}
+
+  res.json({ success: true, id });
+});
+
+// Rental Partner & Admin: GET All Rental Bookings
+router.get('/rentals/partner-bookings', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  const email = (req.user?.email || '').toLowerCase();
+  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+    return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
+  }
+  try {
+    const conn = await pool.getConnection();
+    const [rows] = await conn.execute('SELECT * FROM rental_bookings ORDER BY created_at DESC');
+    conn.release();
+    if (rows && rows.length > 0) return res.json(rows);
+  } catch (err) {}
+  res.json(rentalBookingsStore);
+});
+
+// Rental Partner & Admin: Update Rental Booking Status
+router.put('/rentals/partner-bookings/:id/status', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  const email = (req.user?.email || '').toLowerCase();
+  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+    return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
+  }
+  const { id } = req.params;
+  const { status } = req.body;
+
+  const booking = rentalBookingsStore.find(b => b.id === id || b.booking_id === id);
+  if (booking) booking.status = status || booking.status;
+
+  try {
+    const conn = await pool.getConnection();
+    await conn.execute('UPDATE rental_bookings SET status = ? WHERE id = ? OR booking_id = ?', [status, id, id]);
+    conn.release();
+  } catch (err) {}
+
+  res.json({ success: true, status });
 });
 
 // Admin: GET All Rental Bookings
@@ -4816,15 +5442,76 @@ const vendorListingsStore = [
   }
 ];
 
-// GET All Vendor Listings
+// GET All Vendor Listings (real TiDB rows; optional ?status=Active filter for live website display)
 router.get('/vendors/listings', async (req, res) => {
+  const statusFilter = req.query.status;
   try {
     const conn = await pool.getConnection();
-    const [rows] = await conn.execute('SELECT * FROM vendor_listings ORDER BY created_at DESC');
+    const sql = statusFilter
+      ? 'SELECT * FROM vendor_listings WHERE status = ? ORDER BY created_at DESC'
+      : 'SELECT * FROM vendor_listings ORDER BY created_at DESC';
+    const [rows] = await conn.execute(sql, statusFilter ? [statusFilter] : []);
     conn.release();
-    if (rows && rows.length > 0) return res.json(rows);
+    return res.json(rows || []);
+  } catch (err) {
+    const list = statusFilter
+      ? vendorListingsStore.filter(v => v.status === statusFilter)
+      : vendorListingsStore;
+    return res.json(list);
+  }
+});
+
+// Shack & Dining Partner: Real-Time Dashboard Summary (listings + culinary/shack payments)
+router.get('/vendors/dashboard-summary', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  if (role !== 'vendor' && role !== 'admin') {
+    return res.status(403).json({ message: 'Shack / Vendor access required' });
+  }
+  try {
+    const conn = await pool.getConnection();
+    const [listings] = await conn.execute('SELECT * FROM vendor_listings ORDER BY created_at DESC');
+    await ensurePaymentTransactionsTable(conn);
+    const [orders] = await conn.execute(
+      "SELECT * FROM payment_transactions WHERE category = 'culinary' ORDER BY created_at DESC LIMIT 50"
+    );
+    conn.release();
+    const totalRevenue = (orders || []).reduce((sum, o) => sum + Number(o.amount || 0), 0);
+    return res.json({
+      listings: listings || [],
+      orders: (orders || []).map(o => ({
+        ...o,
+        details: o.details_json ? (() => { try { return JSON.parse(o.details_json); } catch { return {}; } })() : {}
+      })),
+      totalRevenue,
+      totalOrders: (orders || []).length
+    });
+  } catch (err) {
+    return res.json({ listings: [], orders: [], totalRevenue: 0, totalOrders: 0 });
+  }
+});
+
+// Shack Partner: Toggle open / seasonal pause ONLY for already approved listings
+router.put('/vendors/listings/:id/status', authenticateToken, async (req, res) => {
+  const role = req.user?.role;
+  if (role !== 'vendor' && role !== 'admin') {
+    return res.status(403).json({ message: 'Access denied' });
+  }
+  const { id } = req.params;
+  const { status } = req.body;
+  if (status !== 'Active' && status !== 'Seasonal Pause') {
+    return res.status(400).json({ message: 'Partners may only toggle between Active and Seasonal Pause' });
+  }
+  try {
+    const conn = await pool.getConnection();
+    const [rows] = await conn.execute('SELECT status FROM vendor_listings WHERE id = ?', [id]);
+    if (rows.length > 0 && rows[0].status === 'Pending Review' && role !== 'admin') {
+      conn.release();
+      return res.status(403).json({ message: 'Listing must be approved by Admin first' });
+    }
+    await conn.execute('UPDATE vendor_listings SET status = ? WHERE id = ?', [status, id]);
+    conn.release();
   } catch (err) {}
-  res.json(vendorListingsStore);
+  res.json({ success: true, id, status });
 });
 
 // POST Register Vendor / Submit Listing
@@ -4889,6 +5576,614 @@ router.put('/admin/vendors/listings/:id/reject', async (req, res) => {
   } catch (err) {}
 
   res.json({ success: true, message: 'Vendor listing rejected' });
+});
+
+// --- UNIFIED RAZORPAY PAYMENT GATEWAY & PAYMENT HISTORY ---
+const paymentTransactionsMemoryStore = [];
+
+function getOptionalUser(req) {
+  try {
+    const authHeader = req.headers['authorization'];
+    const token = authHeader && authHeader.split(' ')[1];
+    if (!token) return null;
+    return jwt.verify(token, jwtSecret);
+  } catch {
+    return null;
+  }
+}
+
+async function ensurePaymentTransactionsTable(conn) {
+  await conn.execute(`
+    CREATE TABLE IF NOT EXISTS payment_transactions (
+      id INT AUTO_INCREMENT PRIMARY KEY,
+      payment_ref VARCHAR(60) NOT NULL UNIQUE,
+      user_id INT DEFAULT NULL,
+      category VARCHAR(50) NOT NULL,
+      title VARCHAR(255) NOT NULL,
+      customer_name VARCHAR(255) NOT NULL,
+      customer_email VARCHAR(255) NOT NULL,
+      customer_phone VARCHAR(50) DEFAULT NULL,
+      details_json LONGTEXT,
+      amount DECIMAL(10, 2) NOT NULL,
+      currency VARCHAR(10) DEFAULT 'INR',
+      razorpay_order_id VARCHAR(100) DEFAULT NULL,
+      razorpay_payment_id VARCHAR(100) DEFAULT NULL,
+      status VARCHAR(50) DEFAULT 'Pending',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
+
+// Generic Razorpay Checkout Initialization (Bundle Builder, Culinary Dining, Marketplace, etc.)
+router.post('/payments/checkout', async (req, res) => {
+  const { category, title, amount, customer, details } = req.body;
+  const parsedAmount = Number(amount);
+
+  if (!category || !title || !parsedAmount || parsedAmount <= 0) {
+    return res.status(400).json({ message: 'Valid category, title, and amount are required.' });
+  }
+  if (!customer || !customer.name || !customer.email || !customer.phone) {
+    return res.status(400).json({ message: 'Customer name, email, and phone are required.' });
+  }
+
+  const prefixMap = { bundle: 'BND', culinary: 'CUL', marketplace: 'MKT', tour: 'TUR', rental: 'RNT' };
+  const prefix = prefixMap[category] || 'PAY';
+  const paymentRef = `${prefix}-${Date.now().toString().slice(-6)}`;
+  const amountPaise = Math.round(parsedAmount * 100);
+  const optUser = getOptionalUser(req);
+
+  let razorpayOrder = null;
+  try {
+    razorpayOrder = await razorpay.orders.create({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: paymentRef
+    });
+  } catch (rzpErr) {
+    console.warn('[Unified Razorpay Order Notice]:', rzpErr?.error?.description || rzpErr.message);
+  }
+
+  const razorpayOrderId = razorpayOrder?.id || `mock_order_${paymentRef}`;
+  const record = {
+    payment_ref: paymentRef,
+    user_id: optUser?.userId || null,
+    category,
+    title,
+    customer_name: customer.name,
+    customer_email: customer.email,
+    customer_phone: customer.phone,
+    details_json: JSON.stringify(details || {}),
+    amount: parsedAmount,
+    currency: 'INR',
+    razorpay_order_id: razorpayOrderId,
+    razorpay_payment_id: null,
+    status: 'Pending',
+    created_at: new Date().toISOString()
+  };
+
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await ensurePaymentTransactionsTable(conn);
+    await conn.execute(
+      `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, customer_phone, details_json, amount, currency, razorpay_order_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'INR', ?, 'Pending')`,
+      [paymentRef, record.user_id, category, title, customer.name, customer.email, customer.phone, record.details_json, parsedAmount, razorpayOrderId]
+    );
+  } catch (dbErr) {
+    console.warn('[Unified Checkout DB Notice]:', dbErr.message);
+    paymentTransactionsMemoryStore.unshift(record);
+  } finally {
+    if (conn) conn.release();
+  }
+
+  res.status(201).json({
+    success: true,
+    paymentRef,
+    razorpayOrderId,
+    amount: razorpayOrder?.amount || amountPaise,
+    currency: razorpayOrder?.currency || 'INR',
+    keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_TDstsI3dZOt2yf'
+  });
+});
+
+// Generic Razorpay Verification for Unified Checkout
+router.post('/payments/verify-order', async (req, res) => {
+  const { paymentRef, razorpayPaymentId, razorpayOrderId, razorpaySignature } = req.body;
+  if (!paymentRef || !razorpayPaymentId) {
+    return res.status(400).json({ message: 'Missing payment verification details.' });
+  }
+
+  if (razorpayOrderId && razorpaySignature && String(razorpayOrderId).startsWith('order_')) {
+    const expectedSignature = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .digest('hex');
+    if (expectedSignature !== razorpaySignature) {
+      return res.status(400).json({ message: 'Payment signature verification failed.' });
+    }
+  }
+
+  let paymentRecord = paymentTransactionsMemoryStore.find(p => p.payment_ref === paymentRef) || null;
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await ensurePaymentTransactionsTable(conn);
+    await conn.execute(
+      `UPDATE payment_transactions SET status = 'Paid', razorpay_payment_id = ? WHERE payment_ref = ?`,
+      [razorpayPaymentId, paymentRef]
+    );
+    const [rows] = await conn.execute('SELECT * FROM payment_transactions WHERE payment_ref = ?', [paymentRef]);
+    if (rows && rows.length > 0) {
+      paymentRecord = rows[0];
+      await conn.execute(
+        `INSERT INTO contact_messages (name, email, phone, subject, message, created_at)
+         VALUES (?, ?, ?, ?, ?, NOW())`,
+        [
+          paymentRecord.customer_name,
+          paymentRecord.customer_email,
+          paymentRecord.customer_phone || '',
+          `Payment Received (${paymentRef}) - ${paymentRecord.category}`,
+          `Title: ${paymentRecord.title}\nAmount: ₹${paymentRecord.amount}\nRazorpay ID: ${razorpayPaymentId}\nDetails: ${paymentRecord.details_json || '{}'}`
+        ]
+      );
+    }
+  } catch (dbErr) {
+    console.warn('[Unified Verify DB Notice]:', dbErr.message);
+    if (paymentRecord) {
+      paymentRecord.status = 'Paid';
+      paymentRecord.razorpay_payment_id = razorpayPaymentId;
+    }
+  } finally {
+    if (conn) conn.release();
+  }
+
+  if (paymentRecord) {
+    emailService.sendPaymentReceiptEmail({
+      paymentRef,
+      category: paymentRecord.category,
+      title: paymentRecord.title,
+      customerName: paymentRecord.customer_name,
+      customerEmail: paymentRecord.customer_email,
+      amount: paymentRecord.amount,
+      paymentId: razorpayPaymentId
+    }).catch(err => console.error('Receipt email error:', err.message));
+  }
+
+  res.json({
+    success: true,
+    paymentRef,
+    paymentId: razorpayPaymentId,
+    payment: paymentRecord,
+    message: 'Payment verified and confirmed!'
+  });
+});
+
+// Get Logged-in User's Full Payment History across all sections
+router.get('/payments/my', authenticateToken, async (req, res) => {
+  const userId = req.user.userId;
+  let userEmail = req.user.email || '';
+  const allPayments = [];
+  const seenRefs = new Set();
+
+  const pushUnique = (item) => {
+    const key = String(item.payment_ref || item.id);
+    if (!seenRefs.has(key)) {
+      seenRefs.add(key);
+      allPayments.push(item);
+    }
+  };
+
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await ensurePaymentTransactionsTable(conn);
+
+    if (!userEmail) {
+      const [uRows] = await conn.execute('SELECT email FROM users WHERE id = ?', [userId]);
+      if (uRows && uRows.length > 0) userEmail = uRows[0].email;
+    }
+
+    const [txRows] = await conn.execute(
+      `SELECT * FROM payment_transactions
+       WHERE (user_id = ? OR LOWER(customer_email) = LOWER(?))
+       ORDER BY created_at DESC`,
+      [userId, userEmail]
+    );
+    for (const r of txRows) {
+      pushUnique({
+        ...r,
+        details: (() => { try { return JSON.parse(r.details_json || '{}'); } catch { return {}; } })()
+      });
+    }
+
+    // Also include legacy confirmed tour bookings if not already in payment_transactions
+    const [bRows] = await conn.execute(
+      `SELECT b.*, u.full_name, u.email, u.phone FROM bookings b
+       LEFT JOIN users u ON b.user_id = u.id
+       WHERE b.user_id = ? AND b.status IN ('confirmed', 'Confirmed', 'paid', 'Paid')
+       ORDER BY b.created_at DESC`,
+      [userId]
+    );
+    for (const b of bRows) {
+      pushUnique({
+        payment_ref: `TOUR-${b.id}`,
+        user_id: b.user_id,
+        category: 'tour',
+        title: resolveTourTitle(b.booked_tour_title, b.tour_id),
+        customer_name: b.full_name || 'Traveler',
+        customer_email: b.email || userEmail,
+        customer_phone: b.phone || '',
+        details: { bookingDate: b.booking_date, guests: b.guests || 1 },
+        amount: Number(b.total_price || 0),
+        currency: 'INR',
+        razorpay_order_id: null,
+        razorpay_payment_id: `TOUR_TXN_${b.id}`,
+        status: 'Paid',
+        created_at: b.created_at
+      });
+    }
+
+    // Also include marketplace_orders matching user email
+    try {
+      const [mRows] = await conn.execute(
+        `SELECT * FROM marketplace_orders WHERE LOWER(customer_email) = LOWER(?) AND status = 'Paid' ORDER BY created_at DESC`,
+        [userEmail]
+      );
+      for (const m of mRows) {
+        pushUnique({
+          payment_ref: m.order_ref,
+          category: 'marketplace',
+          title: `Marketplace Order (${m.order_ref})`,
+          customer_name: m.customer_name,
+          customer_email: m.customer_email,
+          customer_phone: m.customer_phone,
+          details: {
+            items: (() => { try { return JSON.parse(m.items_json || '[]'); } catch { return []; } })(),
+            address: m.shipping_address
+          },
+          amount: Number(m.total_amount || 0),
+          currency: 'INR',
+          razorpay_order_id: m.razorpay_order_id,
+          razorpay_payment_id: m.razorpay_payment_id,
+          status: m.status,
+          created_at: m.created_at
+        });
+      }
+    } catch {}
+
+    // Also include rental_bookings matching user email
+    try {
+      const [rRows] = await conn.execute(
+        `SELECT * FROM rental_bookings WHERE LOWER(customer_email) = LOWER(?) ORDER BY created_at DESC`,
+        [userEmail]
+      );
+      for (const r of rRows) {
+        pushUnique({
+          payment_ref: r.booking_id,
+          category: 'rental',
+          title: `${r.vehicle_name} (${r.rental_days} Days)`,
+          customer_name: r.customer_name,
+          customer_email: r.customer_email,
+          customer_phone: r.customer_phone,
+          details: { hub: r.pickup_hub, pickupDate: r.pickup_date, dropoffDate: r.dropoff_date, deposit: r.deposit },
+          amount: Number(r.total_amount || 0),
+          currency: 'INR',
+          razorpay_order_id: null,
+          razorpay_payment_id: r.payment_id,
+          status: r.payment_status === 'PAID' ? 'Paid' : r.payment_status,
+          created_at: r.created_at
+        });
+      }
+    } catch {}
+  } catch (err) {
+    console.warn('[My Payments DB Notice]:', err.message);
+    for (const p of paymentTransactionsMemoryStore) {
+      if (p.user_id === userId || (userEmail && p.customer_email?.toLowerCase() === userEmail.toLowerCase())) {
+        pushUnique(p);
+      }
+    }
+  } finally {
+    if (conn) conn.release();
+  }
+
+  allPayments.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  res.json(allPayments);
+});
+
+// Admin: View ALL Platform Payments across Marketplace, Bundles, Culinary, Tours, Rentals
+router.get('/admin/payments', authenticateToken, verifyAdmin, async (req, res) => {
+  const allPayments = [];
+  const seenRefs = new Set();
+
+  const pushUnique = (item) => {
+    const key = String(item.payment_ref || item.id);
+    if (!seenRefs.has(key)) {
+      seenRefs.add(key);
+      allPayments.push(item);
+    }
+  };
+
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await ensurePaymentTransactionsTable(conn);
+
+    const [txRows] = await conn.execute('SELECT * FROM payment_transactions ORDER BY created_at DESC');
+    for (const r of txRows) {
+      pushUnique({
+        ...r,
+        details: (() => { try { return JSON.parse(r.details_json || '{}'); } catch { return {}; } })()
+      });
+    }
+
+    const [bRows] = await conn.execute(
+      `SELECT b.*, u.full_name, u.email, u.phone FROM bookings b
+       LEFT JOIN users u ON b.user_id = u.id
+       WHERE b.status IN ('confirmed', 'Confirmed', 'paid', 'Paid')
+       ORDER BY b.created_at DESC`
+    );
+    for (const b of bRows) {
+      pushUnique({
+        payment_ref: `TOUR-${b.id}`,
+        user_id: b.user_id,
+        category: 'tour',
+        title: resolveTourTitle(b.booked_tour_title, b.tour_id),
+        customer_name: b.full_name || 'Traveler',
+        customer_email: b.email || '',
+        customer_phone: b.phone || '',
+        details: { bookingDate: b.booking_date, guests: b.guests || 1 },
+        amount: Number(b.total_price || 0),
+        currency: 'INR',
+        razorpay_order_id: null,
+        razorpay_payment_id: `TOUR_TXN_${b.id}`,
+        status: 'Paid',
+        created_at: b.created_at
+      });
+    }
+
+    try {
+      const [mRows] = await conn.execute('SELECT * FROM marketplace_orders ORDER BY created_at DESC');
+      for (const m of mRows) {
+        pushUnique({
+          payment_ref: m.order_ref,
+          category: 'marketplace',
+          title: `Marketplace Order (${m.order_ref})`,
+          customer_name: m.customer_name,
+          customer_email: m.customer_email,
+          customer_phone: m.customer_phone,
+          details: {
+            items: (() => { try { return JSON.parse(m.items_json || '[]'); } catch { return []; } })(),
+            address: m.shipping_address
+          },
+          amount: Number(m.total_amount || 0),
+          currency: 'INR',
+          razorpay_order_id: m.razorpay_order_id,
+          razorpay_payment_id: m.razorpay_payment_id,
+          status: m.status,
+          created_at: m.created_at
+        });
+      }
+    } catch {}
+
+    try {
+      const [rRows] = await conn.execute('SELECT * FROM rental_bookings ORDER BY created_at DESC');
+      for (const r of rRows) {
+        pushUnique({
+          payment_ref: r.booking_id,
+          category: 'rental',
+          title: `${r.vehicle_name} (${r.rental_days} Days)`,
+          customer_name: r.customer_name,
+          customer_email: r.customer_email,
+          customer_phone: r.customer_phone,
+          details: { hub: r.pickup_hub, pickupDate: r.pickup_date, dropoffDate: r.dropoff_date, deposit: r.deposit },
+          amount: Number(r.total_amount || 0),
+          currency: 'INR',
+          razorpay_order_id: null,
+          razorpay_payment_id: r.payment_id,
+          status: r.payment_status === 'PAID' ? 'Paid' : r.payment_status,
+          created_at: r.created_at
+        });
+      }
+    } catch {}
+  } catch (err) {
+    console.warn('[Admin Payments DB Notice]:', err.message);
+    for (const p of paymentTransactionsMemoryStore) pushUnique(p);
+  } finally {
+    if (conn) conn.release();
+  }
+
+  allPayments.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  res.json(allPayments);
+});
+
+// --- AUTHENTIC GOAN MARKETPLACE RAZORPAY CHECKOUT ---
+const marketplaceOrdersMemoryStore = [];
+
+router.post('/marketplace/checkout', async (req, res) => {
+  const { items, customer } = req.body;
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ message: 'Cart is empty.' });
+  }
+  if (!customer || !customer.name || !customer.email || !customer.phone || !customer.address) {
+    return res.status(400).json({ message: 'Customer name, email, phone, and delivery address are required.' });
+  }
+
+  const totalAmount = items.reduce((sum, item) => {
+    const price = Number(item.price) || 0;
+    const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
+    return sum + price * qty;
+  }, 0);
+
+  if (totalAmount <= 0) {
+    return res.status(400).json({ message: 'Invalid order amount.' });
+  }
+
+  const orderRef = `MKT-${Date.now().toString().slice(-6)}`;
+  const amountPaise = Math.round(totalAmount * 100);
+
+  let razorpayOrder = null;
+  try {
+    razorpayOrder = await razorpay.orders.create({
+      amount: amountPaise,
+      currency: 'INR',
+      receipt: orderRef
+    });
+  } catch (rzpErr) {
+    console.warn('[Marketplace Razorpay Order Notice]:', rzpErr?.error?.description || rzpErr.message);
+  }
+
+  const razorpayOrderId = razorpayOrder?.id || `mock_order_${orderRef}`;
+
+  const orderRecord = {
+    order_ref: orderRef,
+    customer_name: customer.name,
+    customer_email: customer.email,
+    customer_phone: customer.phone,
+    shipping_address: customer.address,
+    items,
+    total_amount: totalAmount,
+    razorpay_order_id: razorpayOrderId,
+    status: 'pending',
+    created_at: new Date().toISOString()
+  };
+
+  const optUser = getOptionalUser(req);
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await conn.execute(`
+      CREATE TABLE IF NOT EXISTS marketplace_orders (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        order_ref VARCHAR(50) NOT NULL UNIQUE,
+        customer_name VARCHAR(255) NOT NULL,
+        customer_email VARCHAR(255) NOT NULL,
+        customer_phone VARCHAR(50) NOT NULL,
+        shipping_address TEXT NOT NULL,
+        items_json LONGTEXT NOT NULL,
+        total_amount DECIMAL(10, 2) NOT NULL,
+        razorpay_order_id VARCHAR(100) DEFAULT NULL,
+        razorpay_payment_id VARCHAR(100) DEFAULT NULL,
+        status VARCHAR(50) DEFAULT 'pending',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+      )
+    `);
+    await conn.execute(
+      `INSERT INTO marketplace_orders (order_ref, customer_name, customer_email, customer_phone, shipping_address, items_json, total_amount, razorpay_order_id, status)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
+      [orderRef, customer.name, customer.email, customer.phone, customer.address, JSON.stringify(items), totalAmount, razorpayOrderId]
+    );
+    await ensurePaymentTransactionsTable(conn);
+    await conn.execute(
+      `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, customer_phone, details_json, amount, currency, razorpay_order_id, status)
+       VALUES (?, ?, 'marketplace', ?, ?, ?, ?, ?, ?, 'INR', ?, 'Pending')`,
+      [
+        orderRef,
+        optUser?.userId || null,
+        items.map(i => `${i.title || i.name} x${i.quantity || 1}`).join(', ').slice(0, 250),
+        customer.name,
+        customer.email,
+        customer.phone,
+        JSON.stringify({ items, address: customer.address }),
+        totalAmount,
+        razorpayOrderId
+      ]
+    );
+  } catch (dbErr) {
+    console.warn('[Marketplace DB Notice]: Using memory fallback:', dbErr.message);
+    marketplaceOrdersMemoryStore.unshift(orderRecord);
+  } finally {
+    if (conn) conn.release();
+  }
+
+  res.status(201).json({
+    success: true,
+    orderRef,
+    razorpayOrderId,
+    amount: razorpayOrder?.amount || amountPaise,
+    currency: razorpayOrder?.currency || 'INR',
+    keyId: process.env.RAZORPAY_KEY_ID || 'rzp_test_TDstsI3dZOt2yf'
+  });
+});
+
+router.post('/marketplace/verify', async (req, res) => {
+  const { orderRef, razorpayPaymentId, razorpayOrderId, razorpaySignature } = req.body;
+  if (!orderRef || !razorpayPaymentId) {
+    return res.status(400).json({ message: 'Missing payment verification details.' });
+  }
+
+  // Verify HMAC-SHA256 signature whenever a real Razorpay order ID & signature are provided
+  if (razorpayOrderId && razorpaySignature && String(razorpayOrderId).startsWith('order_')) {
+    const expectedSignature = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+      .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+      .digest('hex');
+
+    if (expectedSignature !== razorpaySignature) {
+      return res.status(400).json({ message: 'Payment signature verification failed.' });
+    }
+  }
+
+  let orderDetails = marketplaceOrdersMemoryStore.find(o => o.order_ref === orderRef) || null;
+  let conn = null;
+  try {
+    conn = await pool.getConnection();
+    await conn.execute(
+      `UPDATE marketplace_orders SET status = 'Paid', razorpay_payment_id = ? WHERE order_ref = ?`,
+      [razorpayPaymentId, orderRef]
+    );
+    await ensurePaymentTransactionsTable(conn);
+    await conn.execute(
+      `UPDATE payment_transactions SET status = 'Paid', razorpay_payment_id = ? WHERE payment_ref = ?`,
+      [razorpayPaymentId, orderRef]
+    );
+    const [rows] = await conn.execute('SELECT * FROM marketplace_orders WHERE order_ref = ?', [orderRef]);
+    if (rows && rows.length > 0) {
+      const row = rows[0];
+      orderDetails = {
+        ...row,
+        items: (() => { try { return JSON.parse(row.items_json); } catch { return []; } })()
+      };
+      const itemsSummary = orderDetails.items.map(i => `${i.title || i.name} x${i.quantity || 1}`).join(', ');
+      await conn.execute(
+        `INSERT INTO contact_messages (name, email, phone, subject, message, created_at)
+         VALUES (?, ?, ?, ?, ?, NOW())`,
+        [
+          row.customer_name,
+          row.customer_email,
+          row.customer_phone,
+          `Marketplace Order (${orderRef})`,
+          `Paid via Razorpay (${razorpayPaymentId})\nTotal: ₹${row.total_amount}\nItems: ${itemsSummary}\nDelivery Address: ${row.shipping_address}`
+        ]
+      );
+    }
+  } catch (dbErr) {
+    console.warn('[Marketplace Verify DB Notice]:', dbErr.message);
+    if (orderDetails) {
+      orderDetails.status = 'Paid';
+      orderDetails.razorpay_payment_id = razorpayPaymentId;
+    }
+  } finally {
+    if (conn) conn.release();
+  }
+
+  if (orderDetails) {
+    emailService.sendMarketplaceOrderEmail({
+      orderRef,
+      customerName: orderDetails.customer_name,
+      customerEmail: orderDetails.customer_email,
+      totalAmount: orderDetails.total_amount,
+      items: orderDetails.items,
+      paymentId: razorpayPaymentId
+    }).catch(err => console.error('Marketplace order email error:', err.message));
+  }
+
+  res.json({
+    success: true,
+    orderRef,
+    paymentId: razorpayPaymentId,
+    message: 'Payment verified and marketplace order confirmed!'
+  });
 });
 
 module.exports = router;
