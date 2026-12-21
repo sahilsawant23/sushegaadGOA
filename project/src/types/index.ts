@@ -127,7 +127,7 @@ export interface KonkaniPhrase {
 export interface VendorListing {
   id: string;
   title: string;
-  type: 'Beach Shack' | 'Scooter & Car Rental' | 'Water Sports Operator' | 'Artisan Workshop';
+  type: 'Beach Shack' | 'Goan Restaurant / Cafe' | 'Beach Club & Sunbeds' | 'Water Sports & Beach Deck' | 'Scooter & Car Rental' | 'Water Sports Operator' | 'Artisan Workshop';
   location: string;
   activeBookings: number;
   revenueThisMonth: number;
