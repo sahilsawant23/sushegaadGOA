@@ -142,9 +142,121 @@ const sendPasswordResetEmail = async (email, resetLink) => {
   return sendEmail(email, subject, html);
 };
 
+const sendItineraryRequestEmail = async (reqData) => {
+  const { requestId, name, email, phone, startDate, travelers, days, budget, interests, notes, itinerary } = reqData;
+
+  const daysHtml = (itinerary || []).map(day => `
+    <div style="margin-bottom: 14px; padding: 12px; background: #f8fafc; border-left: 4px solid #2563eb; border-radius: 4px;">
+      <h4 style="margin: 0 0 8px 0; color: #1e3a8a;">${day.title || `Day ${day.day}`}</h4>
+      <ul style="margin: 0; padding-left: 18px;">
+        ${(day.activities || []).map(a => `
+          <li style="margin-bottom: 6px;">
+            <strong>${a.time || ''}: ${a.place || ''}</strong>
+            ${a.budget ? ` (${a.budget})` : ''}
+            <br/><span style="color: #475569; font-size: 13px;">${a.description || ''}</span>
+          </li>
+        `).join('')}
+      </ul>
+    </div>
+  `).join('');
+
+  const customerHtml = `
+    <div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto;">
+      <h2 style="color: #1e3a8a;">Custom Goa Trip Request Received!</h2>
+      <p>Dear ${name},</p>
+      <p>Thank you for sharing your AI-planned Goa itinerary with <strong>Sushegaad GOA</strong>. Our travel team will review your schedule and arrange everything as requested.</p>
+      <div style="background: #eff6ff; padding: 14px; border-radius: 6px; margin: 16px 0;">
+        <p style="margin: 4px 0;"><strong>Request Reference:</strong> ${requestId}</p>
+        <p style="margin: 4px 0;"><strong>Duration:</strong> ${days} Days | <strong>Travelers:</strong> ${travelers || 1} | <strong>Budget:</strong> ${budget || 'Flexible'}</p>
+        ${startDate ? `<p style="margin: 4px 0;"><strong>Preferred Start Date:</strong> ${startDate}</p>` : ''}
+        ${notes ? `<p style="margin: 4px 0;"><strong>Your Notes:</strong> ${notes}</p>` : ''}
+      </div>
+      <h3>Your Requested Itinerary</h3>
+      ${daysHtml}
+      <p>We will reach out to you at <strong>${phone}</strong> or <strong>${email}</strong> shortly!</p>
+      <p>Best regards,<br/>Sushegaad GOA Team</p>
+    </div>
+  `;
+
+  await sendEmail(email, `Trip Arrangement Request Received (${requestId}) - Sushegaad GOA`, customerHtml);
+
+  if (process.env.EMAIL_USER) {
+    const adminHtml = `
+      <div style="font-family: Arial, sans-serif; max-width: 650px; margin: 0 auto;">
+        <h2 style="color: #0f172a;">New Custom Itinerary Arrangement Request (${requestId})</h2>
+        <p><strong>Customer:</strong> ${name}</p>
+        <p><strong>Email:</strong> ${email} | <strong>Phone/WhatsApp:</strong> ${phone}</p>
+        <p><strong>Days:</strong> ${days} | <strong>Travelers:</strong> ${travelers || 1} | <strong>Budget:</strong> ${budget || 'Flexible'}</p>
+        <p><strong>Start Date:</strong> ${startDate || 'Not specified'}</p>
+        <p><strong>Interests:</strong> ${interests || 'General'}</p>
+        <p><strong>Customer Customizations / Needs:</strong> ${notes || 'None'}</p>
+        <hr/>
+        ${daysHtml}
+      </div>
+    `;
+    await sendEmail(process.env.EMAIL_USER, `New Custom Trip Request ${requestId} from ${name}`, adminHtml);
+  }
+};
+
+const sendMarketplaceOrderEmail = async ({ orderRef, customerName, customerEmail, totalAmount, items, paymentId }) => {
+  const itemsHtml = (items || []).map(i => `
+    <li><strong>${i.title || i.name}</strong> &times; ${i.quantity || 1} — ₹${Number(i.price || 0) * Number(i.quantity || 1)}</li>
+  `).join('');
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
+      <h2 style="color: #b45309;">Authentic Goan Marketplace — Order Confirmed!</h2>
+      <p>Dear ${customerName},</p>
+      <p>Thank you for supporting Goan artisans! Your payment has been verified.</p>
+      <div style="background: #fffbeb; padding: 14px; border-radius: 6px; margin: 16px 0; border-left: 4px solid #d97706;">
+        <p style="margin: 4px 0;"><strong>Order Reference:</strong> ${orderRef}</p>
+        <p style="margin: 4px 0;"><strong>Payment ID:</strong> ${paymentId}</p>
+        <p style="margin: 4px 0;"><strong>Total Paid:</strong> ₹${totalAmount}</p>
+      </div>
+      <ul>${itemsHtml}</ul>
+      <p>Our local artisan partners are preparing your items for dispatch.</p>
+      <p>Best regards,<br/>Sushegaad GOA Marketplace</p>
+    </div>
+  `;
+  return sendEmail(customerEmail, `Order Confirmed (${orderRef}) - Sushegaad GOA Marketplace`, html);
+};
+
+const sendPaymentReceiptEmail = async ({ paymentRef, category, title, customerName, customerEmail, amount, paymentId, detailsText }) => {
+  const categoryLabels = {
+    marketplace: 'Authentic Goan Marketplace',
+    bundle: 'Dynamic Vacation Bundle Builder',
+    culinary: 'Goan Culinary & Home Dining',
+    tour: 'Tours & Experiences',
+    rental: 'Scooter & Car Rentals'
+  };
+  const label = categoryLabels[category] || 'Sushegaad GOA Booking';
+
+  const html = `
+    <div style="font-family: Arial, sans-serif; max-width: 620px; margin: 0 auto;">
+      <h2 style="color: #1e3a8a;">Payment Receipt — ${label}</h2>
+      <p>Dear ${customerName},</p>
+      <p>Your Razorpay payment has been verified and confirmed. Here is your official receipt:</p>
+      <div style="background: #f8fafc; padding: 16px; border-radius: 8px; margin: 16px 0; border-left: 4px solid #2563eb;">
+        <p style="margin: 4px 0;"><strong>Receipt Reference:</strong> ${paymentRef}</p>
+        <p style="margin: 4px 0;"><strong>Razorpay Payment ID:</strong> ${paymentId}</p>
+        <p style="margin: 4px 0;"><strong>Category:</strong> ${label}</p>
+        <p style="margin: 4px 0;"><strong>Item / Package:</strong> ${title}</p>
+        <p style="margin: 4px 0;"><strong>Total Paid:</strong> ₹${Number(amount).toLocaleString('en-IN')}</p>
+        ${detailsText ? `<p style="margin: 8px 0 0 0; color: #475569; font-size: 13px;">${detailsText}</p>` : ''}
+      </div>
+      <p>You can view and download your payment receipt anytime from your Profile → Payments page.</p>
+      <p>Best regards,<br/>Sushegaad GOA Team</p>
+    </div>
+  `;
+  return sendEmail(customerEmail, `Payment Receipt (${paymentRef}) - ${label}`, html);
+};
+
 module.exports = {
   sendBookingConfirmation,
   sendBookingReminder,
   sendGuideAssignedEmail,
-  sendPasswordResetEmail
+  sendPasswordResetEmail,
+  sendItineraryRequestEmail,
+  sendMarketplaceOrderEmail,
+  sendPaymentReceiptEmail
 };
