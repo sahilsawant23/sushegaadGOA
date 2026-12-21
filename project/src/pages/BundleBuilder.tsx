@@ -1,7 +1,15 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { BundleItem } from '../types';
-import { Sparkles, CheckCircle2, ShoppingCart, Percent, Compass, Home, Car, Anchor, Sun } from 'lucide-react';
+import { Sparkles, CheckCircle2, ShoppingCart, Percent, Compass, Home, Car, Anchor, Sun, X, Loader, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
+import {
+  launchUnifiedRazorpayCheckout,
+  downloadPaymentReceiptTxt,
+  printPaymentReceiptPdf,
+  PaymentRecord
+} from '../utils/paymentUtils';
 
 const BUNDLE_OPTIONS: BundleItem[] = [
   // Stays
@@ -99,6 +107,7 @@ const BUNDLE_OPTIONS: BundleItem[] = [
 ];
 
 const BundleBuilder: React.FC = () => {
+  const { state: authState } = useAuth();
   const [selectedItems, setSelectedItems] = useState<{
     stay?: BundleItem;
     transport?: BundleItem;
@@ -107,6 +116,24 @@ const BundleBuilder: React.FC = () => {
   }>({});
 
   const [days, setDays] = useState<number>(3);
+  const [showCheckoutModal, setShowCheckoutModal] = useState(false);
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [notes, setNotes] = useState('');
+  const [isPaying, setIsPaying] = useState(false);
+  const [confirmedPayment, setConfirmedPayment] = useState<PaymentRecord | null>(null);
+
+  useEffect(() => {
+    if (authState.profile) {
+      setCustomerName(prev => prev || authState.profile.full_name || '');
+      setCustomerEmail(prev => prev || authState.profile.email || '');
+      setCustomerPhone(prev => prev || authState.profile.phone || '');
+    } else if (authState.user?.email) {
+      setCustomerEmail(prev => prev || authState.user.email);
+    }
+  }, [authState.profile, authState.user]);
 
   const categories: { key: 'stay' | 'transport' | 'activity' | 'experience'; label: string; icon: React.ReactNode }[] = [
     { key: 'stay', label: '1. Choose Stay', icon: <Home className="w-4 h-4" /> },
@@ -148,7 +175,7 @@ const BundleBuilder: React.FC = () => {
               <span>Smart Bundle Discount Engine</span>
             </span>
             <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4">
-              Dynamic Vacation Bundle Builder 🧳
+              Dynamic Vacation Bundle Builder
             </h1>
             <p className="text-blue-100 text-base md:text-lg mb-6">
               Combine your Villa Stay + Scooter/Car + Scuba/Sports + Sunset Cruise into one master itinerary and unlock up to <strong>25% instant bundle savings</strong>!
@@ -284,14 +311,199 @@ const BundleBuilder: React.FC = () => {
                 toast.error('Please select at least 1 item to build your bundle!');
                 return;
               }
-              toast.success(`Booked Custom ${selectedCount}-Item Goa Package!`);
+              setShowCheckoutModal(true);
             }}
             className="w-full md:w-auto flex items-center justify-center space-x-2 bg-gradient-to-r from-indigo-500 to-purple-600 hover:from-indigo-600 hover:to-purple-700 text-white font-black px-8 py-4 rounded-2xl shadow-xl transition"
           >
             <ShoppingCart className="w-5 h-5" />
-            <span>Book Entire Bundle (1-Click)</span>
+            <span>Pay &amp; Book Bundle (Razorpay)</span>
           </button>
         </div>
+
+        {/* Bundle Razorpay Checkout Modal */}
+        {showCheckoutModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 max-h-[90vh] overflow-y-auto relative">
+              <button
+                onClick={() => setShowCheckoutModal(false)}
+                className="absolute top-4 right-4 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-white"
+              >
+                <X className="w-5 h-5" />
+              </button>
+              <h3 className="text-xl font-black text-slate-900 dark:text-white mb-1">
+                Book Custom {days}-Day Goa Bundle
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
+                Complete payment securely via Razorpay (UPI / Cards / NetBanking).
+              </p>
+
+              <div className="bg-slate-50 dark:bg-slate-800/60 rounded-2xl p-4 mb-4 space-y-1.5 text-xs border border-slate-200/70 dark:border-slate-700">
+                {Object.values(selectedItems).filter(Boolean).map((item) => (
+                  <div key={item!.id} className="flex justify-between text-slate-700 dark:text-slate-200">
+                    <span className="font-semibold truncate pr-2">{item!.title}</span>
+                    <span>₹{((item!.pricePerDay) * (item!.category === 'stay' || item!.category === 'transport' ? days : 1)).toLocaleString('en-IN')}</span>
+                  </div>
+                ))}
+                {discountAmount > 0 && (
+                  <div className="flex justify-between text-emerald-600 font-bold pt-1 border-t border-slate-200 dark:border-slate-700">
+                    <span>Bundle Discount ({(discountRate * 100).toFixed(0)}% OFF)</span>
+                    <span>-₹{discountAmount.toLocaleString('en-IN')}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-base font-black text-slate-900 dark:text-white pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <span>Total Payable</span>
+                  <span>₹{finalTotal.toLocaleString('en-IN')}</span>
+                </div>
+              </div>
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  if (!customerName.trim() || !customerEmail.trim() || !customerPhone.trim()) {
+                    toast.error('Please enter your name, email, and phone number.');
+                    return;
+                  }
+                  setIsPaying(true);
+                  try {
+                    const chosenList = Object.values(selectedItems).filter(Boolean) as BundleItem[];
+                    await launchUnifiedRazorpayCheckout({
+                      category: 'bundle',
+                      title: `${days}-Day Goa Bundle (${chosenList.map(i => i.title).join(' + ')})`.slice(0, 240),
+                      amount: finalTotal,
+                      description: `${days}-Day Custom Vacation Bundle`,
+                      themeColor: '#4f46e5',
+                      customer: {
+                        name: customerName.trim(),
+                        email: customerEmail.trim(),
+                        phone: customerPhone.trim(),
+                      },
+                      details: {
+                        days,
+                        startDate,
+                        discountRate: `${(discountRate * 100).toFixed(0)}%`,
+                        discountAmount,
+                        notes: notes.trim(),
+                        items: chosenList.map(i => ({
+                          id: i.id,
+                          title: i.title,
+                          price: i.pricePerDay,
+                          quantity: i.category === 'stay' || i.category === 'transport' ? days : 1,
+                        })),
+                      },
+                      onSuccess: (record) => {
+                        setIsPaying(false);
+                        setShowCheckoutModal(false);
+                        setConfirmedPayment(record);
+                        toast.success('Bundle booked & payment verified!');
+                      },
+                      onError: (msg) => {
+                        setIsPaying(false);
+                        toast.error(msg);
+                      },
+                      onDismiss: () => setIsPaying(false),
+                    });
+                  } catch (err: any) {
+                    setIsPaying(false);
+                    toast.error(err?.message || 'Unable to launch Razorpay');
+                  }
+                }}
+                className="space-y-3"
+              >
+                <input
+                  type="text"
+                  required
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  placeholder="Full Name *"
+                  className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="email"
+                    required
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="Email *"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <input
+                    type="tel"
+                    required
+                    value={customerPhone}
+                    onChange={(e) => setCustomerPhone(e.target.value)}
+                    placeholder="Phone / WhatsApp *"
+                    className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-500 dark:text-slate-400 mb-1">Trip Start Date</label>
+                  <input
+                    type="date"
+                    value={startDate}
+                    onChange={(e) => setStartDate(e.target.value)}
+                    className="w-full px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Special requests (pickup point, check-in time, etc.)"
+                  className="w-full px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <button
+                  type="submit"
+                  disabled={isPaying}
+                  className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 disabled:opacity-70 text-white font-bold py-3 rounded-2xl shadow-lg flex items-center justify-center gap-2 transition"
+                >
+                  {isPaying ? <><Loader className="w-4 h-4 animate-spin" /> Initializing Razorpay...</> : `Pay ₹${finalTotal.toLocaleString('en-IN')} via Razorpay`}
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Bundle Receipt Modal */}
+        {confirmedPayment && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-200 dark:border-emerald-900/50 text-center">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">Bundle Booked &amp; Paid!</h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-4">
+                Your custom Goa vacation bundle is confirmed. Download your receipt below.
+              </p>
+              <div className="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 text-left text-xs space-y-1.5 mb-5 border border-slate-200/70 dark:border-slate-700">
+                <div className="flex justify-between"><span className="text-slate-500">Receipt Ref</span><strong className="text-slate-900 dark:text-white">{confirmedPayment.payment_ref}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Razorpay Payment ID</span><strong className="text-slate-900 dark:text-white">{confirmedPayment.razorpay_payment_id}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Amount Paid</span><strong className="text-emerald-600">₹{Number(confirmedPayment.amount).toLocaleString('en-IN')}</strong></div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 mb-3">
+                <button
+                  onClick={() => downloadPaymentReceiptTxt(confirmedPayment)}
+                  className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> Receipt (.txt)
+                </button>
+                <button
+                  onClick={() => printPaymentReceiptPdf(confirmedPayment)}
+                  className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-indigo-600 text-white text-xs font-bold hover:bg-indigo-700 transition"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Save PDF Receipt
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <Link to="/payments" className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800">
+                  View Payment History
+                </Link>
+                <button onClick={() => setConfirmedPayment(null)} className="flex-1 py-2.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold">
+                  Done
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       </div>
     </div>

@@ -1,16 +1,52 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ARTISAN_PRODUCTS } from '../data/marketplaceData';
 import { ArtisanProduct } from '../types';
-import { ShoppingBag, Star, ShieldCheck, MapPin, Search, Filter, Check, Heart } from 'lucide-react';
+import { ShoppingBag, Star, ShieldCheck, MapPin, Search, Heart, CheckCircle2, Loader, Plus, Minus, Download, Printer } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { API_BASE_URL } from '../config';
+import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
+import { downloadPaymentReceiptTxt, printPaymentReceiptPdf, PaymentRecord } from '../utils/paymentUtils';
 
 const Marketplace: React.FC = () => {
+  const { state: authState } = useAuth();
   const [products] = useState<ArtisanProduct[]>(ARTISAN_PRODUCTS);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [cart, setCart] = useState<{ product: ArtisanProduct; quantity: number }[]>([]);
+  const [cart, setCart] = useState<{ product: ArtisanProduct; quantity: number }[]>(() => {
+    try {
+      const saved = localStorage.getItem('goa_marketplace_cart');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
   const [isCartOpen, setIsCartOpen] = useState<boolean>(false);
   const [activeStoryProduct, setActiveStoryProduct] = useState<ArtisanProduct | null>(null);
+
+  // Checkout customer details & confirmation state
+  const [customerName, setCustomerName] = useState('');
+  const [customerEmail, setCustomerEmail] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [shippingAddress, setShippingAddress] = useState('');
+  const [isProcessingPayment, setIsProcessingPayment] = useState(false);
+  const [confirmedOrder, setConfirmedOrder] = useState<PaymentRecord | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('goa_marketplace_cart', JSON.stringify(cart));
+    } catch {}
+  }, [cart]);
+
+  useEffect(() => {
+    if (authState.profile) {
+      setCustomerName(prev => prev || authState.profile.full_name || '');
+      setCustomerEmail(prev => prev || authState.profile.email || '');
+      setCustomerPhone(prev => prev || authState.profile.phone || '');
+    } else if (authState.user?.email) {
+      setCustomerEmail(prev => prev || authState.user.email);
+    }
+  }, [authState.profile, authState.user]);
 
   const categories = ['All', 'Feni & Spirits', 'Cashews & Spices', 'Handicrafts', 'Kunbi Textiles', 'Sweets & Preserves'];
 
@@ -37,7 +73,142 @@ const Marketplace: React.FC = () => {
     setCart((prev) => prev.filter((i) => i.product.id !== productId));
   };
 
+  const updateQuantity = (productId: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((i) => (i.product.id === productId ? { ...i, quantity: i.quantity + delta } : i))
+        .filter((i) => i.quantity > 0)
+    );
+  };
+
   const totalCartPrice = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+
+  const handleRazorpayCheckout = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cart.length === 0) {
+      toast.error('Your cart is empty.');
+      return;
+    }
+    if (!customerName.trim() || !customerEmail.trim() || !customerPhone.trim() || !shippingAddress.trim()) {
+      toast.error('Please fill in your name, email, phone, and delivery address.');
+      return;
+    }
+
+    setIsProcessingPayment(true);
+    try {
+      const token = localStorage.getItem('token');
+      const authHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) authHeaders['Authorization'] = `Bearer ${token}`;
+
+      const purchasedItems = cart.map((c) => ({
+        id: c.product.id,
+        title: c.product.title,
+        price: c.product.price,
+        quantity: c.quantity,
+        artisanName: c.product.artisanName
+      }));
+
+      const checkoutRes = await fetch(`${API_BASE_URL}/marketplace/checkout`, {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          items: purchasedItems,
+          customer: {
+            name: customerName.trim(),
+            email: customerEmail.trim(),
+            phone: customerPhone.trim(),
+            address: shippingAddress.trim()
+          }
+        })
+      });
+
+      const orderData = await checkoutRes.json();
+      if (!checkoutRes.ok) {
+        throw new Error(orderData.message || 'Unable to initialize payment');
+      }
+
+      if (typeof (window as any).Razorpay === 'undefined') {
+        throw new Error('Razorpay checkout failed to load. Please refresh and try again.');
+      }
+
+      const isLiveOrderId = String(orderData.razorpayOrderId || '').startsWith('order_');
+      const rzpOptions: any = {
+        key: orderData.keyId || (import.meta as any).env?.VITE_RAZORPAY_KEY_ID || 'rzp_test_TDstsI3dZOt2yf',
+        amount: orderData.amount,
+        currency: orderData.currency || 'INR',
+        name: 'Sushegaad GOA Marketplace',
+        description: `Authentic Goan Products (${cart.reduce((a, c) => a + c.quantity, 0)} item${cart.length > 1 ? 's' : ''})`,
+        ...(isLiveOrderId ? { order_id: orderData.razorpayOrderId } : {}),
+        handler: async (paymentRes: any) => {
+          try {
+            const verifyRes = await fetch(`${API_BASE_URL}/marketplace/verify`, {
+              method: 'POST',
+              headers: authHeaders,
+              body: JSON.stringify({
+                orderRef: orderData.orderRef,
+                razorpayPaymentId: paymentRes.razorpay_payment_id,
+                razorpayOrderId: paymentRes.razorpay_order_id || orderData.razorpayOrderId,
+                razorpaySignature: paymentRes.razorpay_signature
+              })
+            });
+            const verifyData = await verifyRes.json();
+            if (!verifyRes.ok) {
+              throw new Error(verifyData.message || 'Payment verification failed');
+            }
+            const paidTotal = totalCartPrice;
+            setCart([]);
+            setIsCartOpen(false);
+            setConfirmedOrder({
+              payment_ref: orderData.orderRef,
+              category: 'marketplace',
+              title: purchasedItems.map(i => `${i.title} x${i.quantity}`).join(', '),
+              customer_name: customerName.trim(),
+              customer_email: customerEmail.trim(),
+              customer_phone: customerPhone.trim(),
+              details: { items: purchasedItems, address: shippingAddress.trim() },
+              amount: paidTotal,
+              currency: 'INR',
+              razorpay_order_id: orderData.razorpayOrderId,
+              razorpay_payment_id: paymentRes.razorpay_payment_id,
+              status: 'Paid',
+              created_at: new Date().toISOString()
+            });
+            toast.success('Payment successful! Order confirmed with local artisans.');
+          } catch (verifyErr: any) {
+            toast.error(verifyErr?.message || 'Payment verification failed');
+          }
+        },
+        prefill: {
+          name: customerName.trim(),
+          email: customerEmail.trim(),
+          contact: customerPhone.trim()
+        },
+        notes: {
+          orderRef: orderData.orderRef,
+          address: shippingAddress.trim()
+        },
+        theme: {
+          color: '#d97706'
+        },
+        modal: {
+          ondismiss: () => {
+            setIsProcessingPayment(false);
+          }
+        }
+      };
+
+      const rzp = new (window as any).Razorpay(rzpOptions);
+      rzp.on('payment.failed', (resp: any) => {
+        toast.error(resp?.error?.description || 'Payment failed. Please try again.');
+        setIsProcessingPayment(false);
+      });
+      rzp.open();
+      setIsProcessingPayment(false);
+    } catch (err: any) {
+      toast.error(err?.message || 'Checkout failed');
+      setIsProcessingPayment(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 transition-colors">
@@ -50,7 +221,7 @@ const Marketplace: React.FC = () => {
               Direct from Local Artisans & Farmers
             </span>
             <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4">
-              Authentic Goan Marketplace 🌴
+              Authentic Goan Marketplace
             </h1>
             <p className="text-amber-100 text-base md:text-lg mb-6">
               Support traditional Goan craftsman, weavers, distillers, and organic spice planters. 100% authentic local heritage shipped straight to your doorstep.
@@ -140,7 +311,7 @@ const Marketplace: React.FC = () => {
                     onClick={() => setActiveStoryProduct(product)}
                     className="absolute bottom-3 right-3 bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-white text-xs font-bold px-3 py-1.5 rounded-xl shadow backdrop-blur hover:bg-amber-600 hover:text-white transition"
                   >
-                    Read Artisan Story 📖
+                    Read Artisan Story
                   </button>
                 </div>
 
@@ -191,7 +362,7 @@ const Marketplace: React.FC = () => {
         {/* Cart Drawer */}
         {isCartOpen && (
           <div className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-sm">
-            <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full p-6 flex flex-col justify-between shadow-2xl">
+            <div className="w-full max-w-md bg-white dark:bg-slate-900 h-full p-6 flex flex-col justify-between shadow-2xl overflow-y-auto">
               <div>
                 <div className="flex items-center justify-between border-b pb-4 border-slate-200 dark:border-slate-800">
                   <div className="flex items-center space-x-2">
@@ -206,7 +377,7 @@ const Marketplace: React.FC = () => {
                   </button>
                 </div>
 
-                <div className="py-4 space-y-4 max-h-[60vh] overflow-y-auto">
+                <div className="py-4 space-y-3 max-h-[34vh] overflow-y-auto">
                   {cart.length === 0 ? (
                     <p className="text-center text-slate-400 py-10">Your cart is currently empty.</p>
                   ) : (
@@ -215,27 +386,47 @@ const Marketplace: React.FC = () => {
                         key={item.product.id}
                         className="flex items-center justify-between p-3 bg-slate-50 dark:bg-slate-800/50 rounded-2xl border border-slate-100 dark:border-slate-800"
                       >
-                        <div className="flex items-center space-x-3">
+                        <div className="flex items-center space-x-3 min-w-0">
                           <img
                             src={item.product.image}
                             alt={item.product.title}
-                            className="w-12 h-12 object-cover rounded-xl"
+                            className="w-12 h-12 object-cover rounded-xl shrink-0"
                           />
-                          <div>
+                          <div className="min-w-0">
                             <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
                               {item.product.title}
                             </h4>
                             <span className="text-xs text-amber-600 font-semibold">
-                              ₹{item.product.price} × {item.quantity}
+                              ₹{item.product.price} × {item.quantity} = ₹{(item.product.price * item.quantity).toLocaleString('en-IN')}
                             </span>
                           </div>
                         </div>
-                        <button
-                          onClick={() => removeFromCart(item.product.id)}
-                          className="text-xs text-rose-500 font-bold hover:underline px-2"
-                        >
-                          Remove
-                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0 ml-2">
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.product.id, -1)}
+                            className="p-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300"
+                            aria-label="Decrease quantity"
+                          >
+                            <Minus className="w-3 h-3" />
+                          </button>
+                          <span className="text-xs font-bold w-4 text-center text-slate-900 dark:text-white">{item.quantity}</span>
+                          <button
+                            type="button"
+                            onClick={() => updateQuantity(item.product.id, 1)}
+                            className="p-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-300"
+                            aria-label="Increase quantity"
+                          >
+                            <Plus className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeFromCart(item.product.id)}
+                            className="text-xs text-rose-500 font-bold hover:underline px-1.5"
+                          >
+                            Remove
+                          </button>
+                        </div>
                       </div>
                     ))
                   )}
@@ -243,25 +434,127 @@ const Marketplace: React.FC = () => {
               </div>
 
               {cart.length > 0 && (
-                <div className="border-t border-slate-200 dark:border-slate-800 pt-4">
-                  <div className="flex justify-between items-center mb-4">
-                    <span className="text-slate-500 text-sm font-medium">Subtotal</span>
+                <form onSubmit={handleRazorpayCheckout} className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-3">
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                      Delivery Details
+                    </h3>
+                    <input
+                      type="text"
+                      required
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="Full Name *"
+                      className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="email"
+                        required
+                        value={customerEmail}
+                        onChange={(e) => setCustomerEmail(e.target.value)}
+                        placeholder="Email *"
+                        className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                      <input
+                        type="tel"
+                        required
+                        value={customerPhone}
+                        onChange={(e) => setCustomerPhone(e.target.value)}
+                        placeholder="Phone *"
+                        className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                      />
+                    </div>
+                    <textarea
+                      rows={2}
+                      required
+                      value={shippingAddress}
+                      onChange={(e) => setShippingAddress(e.target.value)}
+                      placeholder="Full Delivery Address & Pincode *"
+                      className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-amber-500"
+                    />
+                  </div>
+
+                  <div className="flex justify-between items-center pt-1">
+                    <span className="text-slate-500 text-sm font-medium">Total Payable</span>
                     <span className="text-2xl font-black text-slate-900 dark:text-white">
                       ₹{totalCartPrice.toLocaleString('en-IN')}
                     </span>
                   </div>
                   <button
-                    onClick={() => {
-                      toast.success('Order placed successfully! Local artisans notified.');
-                      setCart([]);
-                      setIsCartOpen(false);
-                    }}
-                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-2xl shadow-lg transition"
+                    type="submit"
+                    disabled={isProcessingPayment}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 disabled:opacity-70 text-white font-bold py-3.5 rounded-2xl shadow-lg transition flex items-center justify-center gap-2"
                   >
-                    Proceed to Direct Checkout (UPI / Card)
+                    {isProcessingPayment ? (
+                      <>
+                        <Loader className="w-4 h-4 animate-spin" /> Initializing Razorpay...
+                      </>
+                    ) : (
+                      'Pay with Razorpay (UPI / Card / NetBanking)'
+                    )}
                   </button>
-                </div>
+                </form>
               )}
+            </div>
+          </div>
+        )}
+
+        {/* Order Confirmation Modal */}
+        {confirmedOrder && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-900 rounded-3xl max-w-md w-full p-6 shadow-2xl border border-emerald-200 dark:border-emerald-900/50 text-center">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-full bg-emerald-100 dark:bg-emerald-950/60 flex items-center justify-center text-emerald-600">
+                <CheckCircle2 className="w-8 h-8" />
+              </div>
+              <h3 className="text-xl font-black text-slate-900 dark:text-white mb-2">
+                Order Confirmed!
+              </h3>
+              <p className="text-sm text-slate-600 dark:text-slate-300 mb-4">
+                Your Razorpay payment was verified and local Goan artisans have been notified.
+              </p>
+              <div className="bg-slate-50 dark:bg-slate-800/70 rounded-2xl p-4 text-left text-xs space-y-1.5 mb-4 border border-slate-200/70 dark:border-slate-700">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Order Reference</span>
+                  <strong className="text-slate-900 dark:text-white">{confirmedOrder.payment_ref}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Razorpay Payment ID</span>
+                  <strong className="text-slate-900 dark:text-white">{confirmedOrder.razorpay_payment_id}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Amount Paid</span>
+                  <strong className="text-emerald-600">₹{Number(confirmedOrder.amount).toLocaleString('en-IN')}</strong>
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 mb-3">
+                <button
+                  onClick={() => downloadPaymentReceiptTxt(confirmedOrder)}
+                  className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 transition"
+                >
+                  <Download className="w-3.5 h-3.5" /> Receipt (.txt)
+                </button>
+                <button
+                  onClick={() => printPaymentReceiptPdf(confirmedOrder)}
+                  className="flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-700 transition"
+                >
+                  <Printer className="w-3.5 h-3.5" /> Save PDF Receipt
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <Link
+                  to="/payments"
+                  className="flex-1 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                >
+                  View Payment History
+                </Link>
+                <button
+                  onClick={() => setConfirmedOrder(null)}
+                  className="flex-1 bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold text-xs py-2.5 rounded-xl transition"
+                >
+                  Continue Shopping
+                </button>
+              </div>
             </div>
           </div>
         )}
