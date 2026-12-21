@@ -1,5 +1,7 @@
 // Centralized API configuration for Development and Production environments
-export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'https://sushegaadgoa.onrender.com/api';
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? '/api' : 'https://sushegaadgoa.onrender.com/api');
 
 // Base server URL (without /api path) for image/static uploads
 export const SERVER_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
