@@ -2,6 +2,7 @@ import React, { createContext, useContext, useReducer, ReactNode } from 'react';
 import { v4 as uuidv4 } from 'uuid';
 import { ChatbotState, QuickReply } from '../types/chatbot';
 import { generateBotResponse, welcomeMessage } from '../data/chatbotData';
+import { API_BASE_URL } from '../config';
 
 interface ChatbotAction {
   type: 'TOGGLE_CHAT' | 'SEND_MESSAGE' | 'RECEIVE_MESSAGE' | 'SET_TYPING' | 'CLEAR_CHAT' | 'SET_CONTEXT';
@@ -116,7 +117,7 @@ export const ChatbotProvider: React.FC<{ children: ReactNode }> = ({ children })
     dispatch({ type: 'SET_TYPING', payload: true });
     
     try {
-      const response = await fetch('/api/chatbot/query', {
+      const response = await fetch(`${API_BASE_URL}/chatbot/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message, context: state.context })
@@ -154,7 +155,7 @@ export const ChatbotProvider: React.FC<{ children: ReactNode }> = ({ children })
     dispatch({ type: 'SET_TYPING', payload: true });
     
     try {
-      const response = await fetch('/api/chatbot/query', {
+      const response = await fetch(`${API_BASE_URL}/chatbot/query`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: reply.text, context: state.context })

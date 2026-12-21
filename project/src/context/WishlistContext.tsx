@@ -237,7 +237,7 @@ export const WishlistProvider: React.FC<{ children: ReactNode }> = ({ children }
   };
 
   const isInWishlist = (id: string, type: WishlistItemType) => {
-    return state.items.some(item => String(item.data.id) === String(id) && item.type === type);
+    return state.items.some(item => item?.data && String(item.data.id) === String(id) && item.type === type);
   };
 
   const getWishlistByType = (type: WishlistItemType) => {
