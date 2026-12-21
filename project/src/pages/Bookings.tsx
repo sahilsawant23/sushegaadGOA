@@ -95,7 +95,7 @@ const Bookings: React.FC = () => {
         vehicleCategory: r.category || 'Rental Vehicle',
         tour: {
           id: r.vehicle_name || r.vehicleName || 'Goa Rental',
-          title: `🛵 ${r.vehicle_name || r.vehicleName || 'Vehicle Rental'} (${(r.category || 'Rental').toUpperCase()})`,
+          title: `${r.vehicle_name || r.vehicleName || 'Vehicle Rental'} (${(r.category || 'Rental').toUpperCase()})`,
           images: ['https://images.unsplash.com/photo-1558981806-ec527fa84c39?auto=format&fit=crop&q=80&w=800'],
           location: r.pickup_hub || r.pickupHub || 'Goa Hub',
           duration: `${r.rental_days || r.rentalDays || 1} Days Rental`,

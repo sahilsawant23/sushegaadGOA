@@ -207,6 +207,7 @@ const Booking: React.FC = () => {
         },
         body: JSON.stringify({
           tourId: tour.id,
+          tourTitle: tour.title,
           bookingDate: formData.date,
           // If guests is undefined locally, default to 1.
           guests: formData.guests || 1,
