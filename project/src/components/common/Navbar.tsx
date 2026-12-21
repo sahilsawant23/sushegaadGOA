@@ -88,20 +88,44 @@ const Navbar: React.FC = () => {
                     <User className="h-5 w-5" />
                     <span className="text-sm max-w-[100px] truncate">{state.profile?.full_name || state.user?.email?.split('@')[0] || 'User'}</span>
                   </button>
-                  <div className="absolute right-0 mt-2 w-48 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all border border-gray-100 dark:border-gray-700">
-                    {state.profile?.role === 'guide' ? (
+                  <div className="absolute right-0 mt-2 w-52 bg-white dark:bg-gray-800 rounded-md shadow-lg py-1 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all border border-gray-100 dark:border-gray-700">
+                    {state.isAdmin ? (
                       <>
-                        <Link to="/guide/dashboard" className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700">
+                        <Link
+                          to="/admin/dashboard"
+                          className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700"
+                        >
+                          Admin Control Center
+                        </Link>
+                      </>
+                    ) : state.profile?.role === 'guide' ? (
+                      <>
+                        <Link to="/guide/dashboard" className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700">
                           Guide Dashboard
+                        </Link>
+                      </>
+                    ) : state.profile?.role === 'rental' ? (
+                      <>
+                        <Link to="/rental/dashboard" className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700">
+                          Car &amp; Bike Rental Hub
+                        </Link>
+                      </>
+                    ) : state.profile?.role === 'vendor' ? (
+                      <>
+                        <Link
+                          to="/shack/dashboard"
+                          className="block px-4 py-2 text-sm text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700"
+                        >
+                          Shack &amp; Restaurant Hub
                         </Link>
                       </>
                     ) : (
                       <>
                         <Link
-                          to={state.isAdmin ? "/admin/dashboard" : "/dashboard"}
+                          to="/dashboard"
                           className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
                         >
-                          {state.isAdmin ? 'Admin Dashboard' : 'Dashboard'}
+                          Dashboard
                         </Link>
                         <Link
                           to="/profile"
@@ -109,27 +133,23 @@ const Navbar: React.FC = () => {
                         >
                           Profile
                         </Link>
-                        {(state.isAdmin || state.profile?.role === 'vendor' || localStorage.getItem('vendor_active_session')) && (
-                          <Link
-                            to="/vendor/portal"
-                            className="block px-4 py-2 text-sm text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700"
-                          >
-                            Vendor Partner Portal
-                          </Link>
-                        )}
-                        {!state.isAdmin && (
-                          <Link
-                            to="/bookings"
-                            className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
-                          >
-                            My Bookings
-                          </Link>
-                        )}
+                        <Link
+                          to="/bookings"
+                          className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                        >
+                          My Bookings
+                        </Link>
+                        <Link
+                          to="/payments"
+                          className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                        >
+                          My Payments &amp; Receipts
+                        </Link>
                       </>
                     )}
                     <button
                       onClick={handleLogout}
-                      className="block w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
+                      className="block w-full text-left px-4 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-gray-100 dark:hover:bg-gray-700 border-t border-gray-100 dark:border-gray-700 mt-1"
                     >
                       Sign Out
                     </button>
@@ -204,19 +224,55 @@ const Navbar: React.FC = () => {
             {state.isAuthenticated ? (
               <div className="space-y-1">
                 <Link
-                  to={state.isAdmin ? "/admin/dashboard" : "/dashboard"}
+                  to={
+                    state.isAdmin
+                      ? "/admin/dashboard"
+                      : state.profile?.role === 'guide'
+                      ? "/guide/dashboard"
+                      : state.profile?.role === 'rental'
+                      ? "/rental/dashboard"
+                      : state.profile?.role === 'vendor'
+                      ? "/shack/dashboard"
+                      : "/dashboard"
+                  }
                   onClick={() => setIsMenuOpen(false)}
-                  className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                  className="block px-3 py-2 rounded-md text-base font-semibold text-blue-600 dark:text-blue-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                 >
-                  Dashboard
+                  {state.isAdmin
+                    ? 'Admin Control Center'
+                    : state.profile?.role === 'guide'
+                    ? 'Guide Dashboard'
+                    : state.profile?.role === 'rental'
+                    ? 'Car & Bike Rental Hub'
+                    : state.profile?.role === 'vendor'
+                    ? 'Shack & Restaurant Hub'
+                    : 'Dashboard'}
                 </Link>
-                <Link
-                  to="/profile"
-                  onClick={() => setIsMenuOpen(false)}
-                  className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
-                >
-                  Profile
-                </Link>
+                {(!state.profile?.role || state.profile?.role === 'user') && !state.isAdmin && (
+                  <>
+                    <Link
+                      to="/profile"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    >
+                      Profile
+                    </Link>
+                    <Link
+                      to="/bookings"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    >
+                      My Bookings
+                    </Link>
+                    <Link
+                      to="/payments"
+                      onClick={() => setIsMenuOpen(false)}
+                      className="block px-3 py-2 rounded-md text-base font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
+                    >
+                      My Payments &amp; Receipts
+                    </Link>
+                  </>
+                )}
                 <button
                   onClick={handleLogout}
                   className="block w-full text-left px-3 py-2 rounded-md text-base font-medium text-red-600 hover:bg-gray-50 dark:hover:bg-gray-700"

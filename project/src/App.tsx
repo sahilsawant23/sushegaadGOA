@@ -59,15 +59,17 @@ import Marketplace from './pages/Marketplace';
 import BundleBuilder from './pages/BundleBuilder';
 import VendorPortal from './pages/VendorPortal';
 import VendorRegister from './pages/VendorRegister';
+import RentalDashboard from './pages/RentalDashboard';
 import CulinaryExperiences from './pages/CulinaryExperiences';
 import KonkaniPhrasebook from './pages/KonkaniPhrasebook';
 import EcoTourism from './pages/EcoTourism';
+import Payments from './pages/Payments';
 
 const AppContent = () => {
   const location = useLocation();
 
-  // Routes where Navbar and Footer should be hidden
-  const hideLayout = ['/admin/dashboard', '/guide/dashboard', '/dashboard', '/vendor/portal', '/vendor/register'].some(path =>
+  // Routes where Navbar and Footer should be hidden (onboarding & auth registration forms)
+  const hideLayout = ['/vendor/register'].some(path =>
     location.pathname.startsWith(path)
   );
 
@@ -98,6 +100,8 @@ const AppContent = () => {
           <Route path="/marketplace" element={<Marketplace />} />
           <Route path="/bundle-builder" element={<BundleBuilder />} />
           <Route path="/vendor/portal" element={<VendorPortal />} />
+          <Route path="/shack/dashboard" element={<VendorPortal />} />
+          <Route path="/rental/dashboard" element={<RentalDashboard />} />
           <Route path="/vendor/register" element={<VendorRegister />} />
           <Route path="/culinary-experiences" element={<CulinaryExperiences />} />
           <Route path="/konkani-phrasebook" element={<KonkaniPhrasebook />} />
@@ -124,6 +128,7 @@ const AppContent = () => {
           <Route path="/booking/:tourId" element={<Booking />} />
           <Route path="/wishlist" element={<Wishlist />} />
           <Route path="/bookings" element={<Bookings />} />
+          <Route path="/payments" element={<Payments />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />

@@ -52,7 +52,7 @@ const Register: React.FC = () => {
       tag: "Coastal Paradises",
       title: "Explore Secret Beaches & Hidden Gems",
       subtitle: "Get insider tips for South Goa beaches, water sports & sunset cruises.",
-      badge: "🌴 150+ Verified Local Guides",
+      badge: "150+ Verified Local Guides",
       location: "Palolem Beach, South Goa"
     },
     {
@@ -60,7 +60,7 @@ const Register: React.FC = () => {
       tag: "Culture & Cuisine",
       title: "Immerse in Authentic Goan Life",
       subtitle: "Experience spice plantation tours, heritage walks & famous Goan seafood.",
-      badge: "🛡️ 100% Safe Booking",
+      badge: "100% Safe Booking",
       location: "Fontainhas, Panaji"
     }
   ];
@@ -348,7 +348,7 @@ const Register: React.FC = () => {
           <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 rounded-2xl border border-emerald-500/20 text-xs">
             <span className="text-gray-700 dark:text-gray-300 font-medium">Are you a Shack, Restaurant or Fleet Owner?</span>{' '}
             <Link to="/vendor/register" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline block mt-0.5">
-              Sign Up as Business Partner 🏖️
+              Sign Up as Business Partner
             </Link>
           </div>
         </div>

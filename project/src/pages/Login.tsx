@@ -16,12 +16,13 @@ import {
   Play,
   Sparkles,
   Star,
-  Palmtree
+  Palmtree,
+  Bike
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 
-type RoleOption = 'traveler' | 'guide' | 'vendor';
+type RoleOption = 'traveler' | 'guide' | 'vendor' | 'rental';
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -74,19 +75,25 @@ const Login: React.FC = () => {
       label: "Traveler",
       icon: Compass,
       subtitle: "Book tours & plan trips",
-      email: "user@example.com"
+      email: "demo@goa.com"
     },
     guide: {
       label: "Local Guide",
       icon: UserCheck,
       subtitle: "Host tours & walks",
-      email: "guide@example.com"
+      email: "guide@goa.com"
     },
     vendor: {
-      label: "Shack / Vendor",
+      label: "Shack / Dining",
       icon: Store,
-      subtitle: "Shacks & rentals",
+      subtitle: "Shacks & restaurants",
       email: "vendor@shackgoa.com"
+    },
+    rental: {
+      label: "Car Rentals",
+      icon: Bike,
+      subtitle: "Cars & bike fleet",
+      email: "rental@goa.com"
     }
   };
 
@@ -130,15 +137,22 @@ const Login: React.FC = () => {
         navigate('/admin/dashboard', { replace: true });
       } else if (profile && profile.role === 'guide') {
         navigate('/guide/dashboard', { replace: true });
+      } else if (
+        selectedRole === 'rental' ||
+        (profile && profile.role === 'rental') ||
+        formData.email.toLowerCase().includes('rental')
+      ) {
+        navigate('/rental/dashboard', { replace: true });
       } else if (selectedRole === 'vendor' || (profile && (profile.role === 'vendor' || profile.role === 'shack_owner'))) {
         if (!localStorage.getItem('vendor_active_session')) {
           localStorage.setItem('vendor_active_session', JSON.stringify({
             role: 'vendor',
-            businessName: formData.email.split('@')[0] || 'Goa Shack Partner',
+            businessName: profile?.full_name || 'Goa Beach Shack & Dining Partner',
+            businessCategory: 'Beach Shack & Restaurant',
             email: formData.email
           }));
         }
-        navigate('/vendor/portal', { replace: true });
+        navigate('/shack/dashboard', { replace: true });
       } else {
         navigate(returnTo, { replace: true });
       }
@@ -222,7 +236,7 @@ const Login: React.FC = () => {
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {(Object.keys(roleConfigs) as RoleOption[]).map((role) => {
                   const Icon = roleConfigs[role].icon;
                   const isSelected = selectedRole === role;
