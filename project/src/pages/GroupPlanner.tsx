@@ -62,7 +62,7 @@ const INITIAL_MEMBERS: GroupMember[] = [
 export const GroupPlanner: React.FC = () => {
   const [tripCode, setTripCode] = useState('GOA-GANG-9842');
   const [inputCode, setInputCode] = useState('');
-  const [tripName, setTripName] = useState('Goa Summer Beach & Sunset Reunion 🌴');
+  const [tripName, setTripName] = useState('Goa Summer Beach & Sunset Reunion');
   const [activeTab, setActiveTab] = useState<'polls' | 'itinerary' | 'expenses' | 'checklist'>('polls');
 
   const [members, setMembers] = useState<GroupMember[]>(INITIAL_MEMBERS);
@@ -146,7 +146,7 @@ export const GroupPlanner: React.FC = () => {
       const res = await fetch(`${API_BASE_URL}/group/create`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: 'Goa Squad Trip 🌴', leaderName: 'Sahil (You)' })
+        body: JSON.stringify({ name: 'Goa Squad Trip', leaderName: 'Sahil (You)' })
       });
       if (res.ok) {
         const data = await res.json();
@@ -231,7 +231,7 @@ export const GroupPlanner: React.FC = () => {
     // Instant optimistic update
     setPolls(prev => prev.map(p => p.id === pollId ? { ...p, confirmed: !p.confirmed } : p));
     if (isNowConfirmed) {
-      toast.success(`Added "${targetPoll?.title || 'Activity'}" to Day ${targetPoll?.day || 1} Itinerary! 📅`);
+      toast.success(`Added "${targetPoll?.title || 'Activity'}" to Day ${targetPoll?.day || 1} Itinerary!`);
     } else {
       toast.success(`Removed "${targetPoll?.title || 'Activity'}" from Itinerary.`);
     }

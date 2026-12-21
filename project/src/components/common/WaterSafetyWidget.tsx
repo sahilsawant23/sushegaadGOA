@@ -239,12 +239,12 @@ const WaterSafetyContent: React.FC<InnerProps> = ({
             <div className="flex flex-wrap gap-2 mt-2">
               {activeBeach.ripCurrentAlert && (
                 <span className="px-2 py-0.5 rounded-md bg-red-100 dark:bg-red-900/60 text-red-700 dark:text-red-300 text-[11px] font-semibold">
-                  ⚠️ Rip Current Warning
+                  Rip Current Warning
                 </span>
               )}
               {activeBeach.jellyfishAlert && (
                 <span className="px-2 py-0.5 rounded-md bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300 text-[11px] font-semibold">
-                  🪼 Jellyfish Advisory
+                  Jellyfish Advisory
                 </span>
               )}
             </div>

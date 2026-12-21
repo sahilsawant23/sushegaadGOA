@@ -58,7 +58,7 @@ const EcoTourism: React.FC = () => {
               <span>Responsible Travel & Heritage Preservation</span>
             </span>
             <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4">
-              Eco-Tourism & Sustainability 🌿
+              Eco-Tourism & Sustainability
             </h1>
             <p className="text-emerald-100 text-base md:text-lg mb-6">
               Keep Goa green and pristine! Discover eco-certified stays, join ocean clean-up drives, and calculate your travel carbon footprint to plant mangrove saplings in Zuari estuary.
@@ -149,7 +149,7 @@ const EcoTourism: React.FC = () => {
 
         {/* Eco Initiatives List */}
         <h2 className="text-2xl font-black text-slate-900 dark:text-white mb-6">
-          Community Eco-Drives & Green Stays 🌊
+          Community Eco-Drives & Green Stays
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -181,7 +181,7 @@ const EcoTourism: React.FC = () => {
                   </p>
 
                   <div className="p-3 bg-slate-50 dark:bg-slate-800 rounded-2xl text-xs text-slate-600 dark:text-slate-300 font-medium">
-                    🌱 {item.impact}
+                    {item.impact}
                   </div>
                 </div>
               </div>

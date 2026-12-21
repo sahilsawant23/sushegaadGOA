@@ -158,7 +158,7 @@ const EventDetails: React.FC = () => {
                             {event.mood && (
                                 <div className="mb-6">
                                     <span className="inline-flex items-center px-4 py-2 rounded-full text-sm font-bold bg-purple-100 text-purple-800 border border-purple-200 shadow-sm">
-                                        ✨ Vibe: {event.mood}
+                                        Vibe: {event.mood}
                                     </span>
                                 </div>
                             )}
@@ -171,7 +171,7 @@ const EventDetails: React.FC = () => {
                             {event.highlights && (
                                 <div className="bg-blue-50 rounded-xl p-6 border border-blue-100">
                                     <h3 className="text-lg font-bold text-gray-900 mb-4 flex items-center">
-                                        <span className="mr-2">🎉</span> Event Highlights
+                                        Event Highlights
                                     </h3>
                                     <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
                                         {(() => {

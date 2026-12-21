@@ -75,7 +75,7 @@ const KonkaniPhrasebook: React.FC = () => {
               <span>Interactive Local Language Guide</span>
             </span>
             <h1 className="text-3xl md:text-5xl font-black tracking-tight mb-4">
-              Konkani Audio Phrasebook 🗣️
+              Konkani Audio Phrasebook
             </h1>
             <p className="text-teal-100 text-base md:text-lg mb-6">
               Connect deeper with Goan locals! Listen to native audio pronunciations, learn key travel phrases, and test your skills with the Konkani Quiz.
@@ -87,7 +87,7 @@ const KonkaniPhrasebook: React.FC = () => {
                 className="flex items-center space-x-2 bg-white text-teal-900 font-bold px-6 py-3 rounded-2xl shadow-lg hover:bg-teal-50 transition"
               >
                 {isQuizMode ? <BookOpen className="w-4 h-4" /> : <Award className="w-4 h-4 text-amber-500" />}
-                <span>{isQuizMode ? 'Switch to Phrasebook' : 'Start Konkani Quiz 🏆'}</span>
+                <span>{isQuizMode ? 'Switch to Phrasebook' : 'Start Konkani Quiz'}</span>
               </button>
 
               {!isQuizMode && (
