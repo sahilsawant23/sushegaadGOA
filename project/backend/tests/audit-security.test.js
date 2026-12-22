@@ -180,3 +180,62 @@ test('Ownership & Privacy: Authenticated DPDP data export works and cross-vendor
   });
   assert.ok(crossEdit.status === 403 || crossEdit.status === 404);
 });
+
+test('AI Itinerary Planner: Distinct non-repeating places tailored to region, budget & interests', async () => {
+  const [natureRes, nightlifeRes] = await Promise.all([
+    api('/ai/plan-itinerary', {
+      method: 'POST',
+      body: JSON.stringify({
+        days: 4,
+        budget: 'INR 16000',
+        interests: 'Nature, Heritage, Local Communities',
+        regionPreference: 'Hinterland & Offbeat',
+        travelStyle: 'Balanced',
+        variation: 1
+      })
+    }),
+    api('/ai/plan-itinerary', {
+      method: 'POST',
+      body: JSON.stringify({
+        days: 3,
+        budget: 'INR 25000',
+        interests: 'Beaches, Nightlife, Food',
+        regionPreference: 'North Goa',
+        travelStyle: 'Balanced',
+        variation: 1
+      })
+    })
+  ]);
+
+  assert.equal(natureRes.status, 200);
+  assert.equal(natureRes.body.itinerary.length, 4);
+  const naturePlaces = natureRes.body.itinerary.flatMap((d) => d.activities.map((a) => a.place));
+  assert.equal(new Set(naturePlaces).size, naturePlaces.length, 'Places should never repeat within a 4-day trip');
+
+  assert.equal(nightlifeRes.status, 200);
+  assert.equal(nightlifeRes.body.itinerary.length, 3);
+  const nightlifePlaces = nightlifeRes.body.itinerary.flatMap((d) => d.activities.map((a) => a.place));
+  assert.equal(new Set(nightlifePlaces).size, nightlifePlaces.length, 'Places should never repeat within a 3-day trip');
+
+  // Verify the two plans are meaningfully different
+  const overlap = naturePlaces.filter((p) => nightlifePlaces.includes(p));
+  assert.ok(overlap.length < Math.min(naturePlaces.length, nightlifePlaces.length), 'Different preferences must generate distinct routes');
+
+  // Verify excludePlaces / variation produces fresh stops
+  const regen = await api('/ai/plan-itinerary', {
+    method: 'POST',
+    body: JSON.stringify({
+      days: 3,
+      budget: 'INR 25000',
+      interests: 'Beaches, Nightlife, Food',
+      regionPreference: 'North Goa',
+      travelStyle: 'Balanced',
+      variation: 2,
+      excludePlaces: nightlifePlaces
+    })
+  });
+  assert.equal(regen.status, 200);
+  const regenPlaces = regen.body.itinerary.flatMap((d) => d.activities.map((a) => a.place));
+  const regenOverlap = regenPlaces.filter((p) => nightlifePlaces.includes(p));
+  assert.ok(regenOverlap.length < regenPlaces.length, 'Regenerated plan must introduce fresh places');
+});
