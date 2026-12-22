@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { MapPin, Users, Filter, Search, Heart } from 'lucide-react';
 import { goaBeaches, getBeachesByRegion } from '../data/beachesData';
@@ -15,10 +15,18 @@ import CultureList from './CultureList';
 
 const Destinations: React.FC = () => {
   const { region } = useParams<{ region?: string }>();
+  const [searchParams] = useSearchParams();
   const [selectedRegion, setSelectedRegion] = useState<'all' | 'South Goa' | 'North Goa'>('all');
   const [selectedCrowdLevel, setSelectedCrowdLevel] = useState<'all' | 'Deserted' | 'Peaceful' | 'Moderate' | 'Crowded'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture'>('beaches');
+
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab && ['beaches', 'temples', 'churches', 'waterfalls', 'authentic', 'culture'].includes(tab)) {
+      setViewMode(tab as 'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture');
+    }
+  }, [searchParams]);
 
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 

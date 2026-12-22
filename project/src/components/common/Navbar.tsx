@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, User, Heart, Globe } from 'lucide-react';
+import { Menu, X, User, Heart, Globe, ChevronDown } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import WeatherWidget from './WeatherWidget';
@@ -8,26 +8,125 @@ import ThemeToggle from './ThemeToggle';
 import CurrencySelector from './CurrencySelector';
 import EmergencySOSModal from './EmergencySOSModal';
 
+interface NavSubItem {
+  name: string;
+  path: string;
+}
+
+interface NavGroup {
+  name: string;
+  path: string;
+  children?: NavSubItem[];
+}
+
 const Navbar: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [openDropdown, setOpenDropdown] = useState<string | null>(null);
   const [showSOS, setShowSOS] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { state, signOut } = useAuth();
   const { t, i18n } = useTranslation();
 
-  const navItems = [
+  const primaryLinks: NavGroup[] = [
     { name: t('nav.home'), path: '/' },
-    { name: 'Discover Local', path: '/discover' },
-    { name: 'Homestays', path: '/homestays' },
-    { name: t('nav.guides'), path: '/guides' },
-    { name: 'Experiences', path: '/experiences' },
+    { name: 'Beaches', path: '/destinations?tab=beaches' },
+    { name: t('nav.nightlife'), path: '/nightlife' },
+    {
+      name: t('nav.destinations'),
+      path: '/destinations',
+      children: [
+        { name: 'All Destinations', path: '/destinations' },
+        { name: 'Beaches & Coastline', path: '/destinations?tab=beaches' },
+        { name: 'Waterfalls & Nature', path: '/destinations?tab=waterfalls' },
+        { name: 'Temples & Heritage', path: '/destinations?tab=temples' },
+        { name: 'Churches & Old Goa', path: '/destinations?tab=churches' },
+        { name: 'Hidden Gems of Goa', path: '/hidden-gems' },
+        { name: 'Live Map Explorer', path: '/map' },
+        { name: 'Live Events & Festivals', path: '/events' },
+        { name: 'All Live Places', path: '/places' }
+      ]
+    },
+    {
+      name: 'Local Goa',
+      path: '/discover',
+      children: [
+        { name: 'Discover Local Businesses', path: '/discover' },
+        { name: 'Goan Homestays & Village Stays', path: '/homestays' },
+        { name: t('nav.guides'), path: '/guides' },
+        { name: 'Village & Farm Experiences', path: '/experiences' },
+        { name: t('nav.marketplace'), path: '/marketplace' },
+        { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
+        { name: 'Eco & Responsible Tourism', path: '/eco-tourism' },
+        { name: 'List Your Business — Free', path: '/vendor/register' }
+      ]
+    },
     { name: t('nav.marketplace'), path: '/marketplace' },
-    { name: t('nav.destinations'), path: '/destinations' },
-    { name: t('nav.rentals'), path: '/rentals' }
+    {
+      name: 'Tours & Plan',
+      path: '/tours',
+      children: [
+        { name: t('nav.tours'), path: '/tours' },
+        { name: t('nav.rentals'), path: '/rentals' },
+        { name: 'AI Trip Planner', path: '/ai-planner' },
+        { name: 'Vacation Bundle Builder', path: '/bundle-builder' },
+        { name: 'Group Trip Planner', path: '/group-planner' },
+        { name: 'Konkani Phrasebook', path: '/konkani-phrasebook' },
+        { name: 'About & Contact', path: '/about' }
+      ]
+    }
   ];
 
-  const isActive = (path: string) => location.pathname === path;
+  const mobileSections = [
+    {
+      heading: 'Explore Goa',
+      items: [
+        { name: t('nav.home'), path: '/' },
+        { name: 'Beaches', path: '/destinations?tab=beaches' },
+        { name: t('nav.nightlife'), path: '/nightlife' },
+        { name: t('nav.destinations'), path: '/destinations' },
+        { name: 'Hidden Gems', path: '/hidden-gems' },
+        { name: 'Live Map Explorer', path: '/map' },
+        { name: 'Events & Festivals', path: '/events' },
+        { name: 'All Live Places', path: '/places' }
+      ]
+    },
+    {
+      heading: 'Local Community & Stays',
+      items: [
+        { name: 'Discover Local Goa', path: '/discover' },
+        { name: 'Goan Homestays', path: '/homestays' },
+        { name: t('nav.guides'), path: '/guides' },
+        { name: 'Village & Farm Experiences', path: '/experiences' },
+        { name: t('nav.marketplace'), path: '/marketplace' },
+        { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
+        { name: 'List Your Business — Free', path: '/vendor/register' }
+      ]
+    },
+    {
+      heading: 'Tours, Rentals & Planning',
+      items: [
+        { name: t('nav.tours'), path: '/tours' },
+        { name: t('nav.rentals'), path: '/rentals' },
+        { name: 'AI Trip Planner', path: '/ai-planner' },
+        { name: 'Vacation Bundle Builder', path: '/bundle-builder' },
+        { name: 'Group Trip Planner', path: '/group-planner' },
+        { name: 'Konkani Phrasebook', path: '/konkani-phrasebook' },
+        { name: 'About & Contact', path: '/contact' }
+      ]
+    }
+  ];
+
+  const isActive = (path: string) => {
+    const [pathname, search] = path.split('?');
+    if (search) {
+      return location.pathname === pathname && location.search === `?${search}`;
+    }
+    return location.pathname === pathname && (!location.search || pathname !== '/destinations');
+  };
+
+  const isGroupActive = (group: NavGroup) =>
+    isActive(group.path) || (group.children?.some((c) => isActive(c.path)) ?? false);
 
   const handleLogout = async () => {
     await signOut();
@@ -40,30 +139,80 @@ const Navbar: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between h-16 sm:h-18">
           <div className="flex items-center">
-            <Link to="/" className="flex items-center space-x-2.5">
+            <Link to="/" className="flex items-center space-x-2.5 shrink-0">
               <img src="/logo.png" alt="Sushegaad GOA" className="h-11 sm:h-12 w-auto object-contain" />
             </Link>
           </div>
 
-          {/* Desktop Navigation */}
-          <div className="hidden xl:flex items-center space-x-1">
-            <WeatherWidget compact={true} />
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`px-3.5 py-2 rounded-xl text-sm font-medium transition-all ${isActive(item.path)
-                  ? 'text-blue-600 bg-blue-50 dark:bg-slate-800 dark:text-blue-400 font-semibold'
-                  : 'text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+          {/* Unified Desktop & Tablet Navigation */}
+          <div className="hidden lg:flex items-center space-x-0.5 xl:space-x-1">
+            <div className="hidden xl:block mr-1">
+              <WeatherWidget compact={true} />
+            </div>
+            {primaryLinks.map((group) =>
+              group.children ? (
+                <div
+                  key={group.name}
+                  className="relative group"
+                  onMouseEnter={() => setOpenDropdown(group.name)}
+                  onMouseLeave={() => setOpenDropdown((prev) => (prev === group.name ? null : prev))}
+                >
+                  <div className="flex items-center">
+                    <Link
+                      to={group.path}
+                      className={`inline-flex items-center gap-1 px-2.5 xl:px-3 py-2 rounded-xl text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
+                        isGroupActive(group)
+                          ? 'text-blue-600 bg-blue-50 dark:bg-slate-800 dark:text-blue-400 font-semibold'
+                          : 'text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span>{group.name}</span>
+                      <ChevronDown className="h-3.5 w-3.5 opacity-75" aria-hidden="true" />
+                    </Link>
+                  </div>
+                  <div
+                    className={`absolute left-0 top-full pt-1.5 w-60 transition-all z-50 ${
+                      openDropdown === group.name
+                        ? 'opacity-100 visible translate-y-0'
+                        : 'opacity-0 invisible -translate-y-1 group-hover:opacity-100 group-hover:visible group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:visible'
+                    }`}
+                  >
+                    <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl py-1.5 border border-gray-100 dark:border-gray-700">
+                      {group.children.map((sub) => (
+                        <Link
+                          key={sub.path + sub.name}
+                          to={sub.path}
+                          onClick={() => setOpenDropdown(null)}
+                          className={`block px-4 py-2 text-sm transition-colors ${
+                            isActive(sub.path)
+                              ? 'bg-blue-50 dark:bg-slate-700 text-blue-600 dark:text-blue-400 font-semibold'
+                              : 'text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-blue-600 dark:hover:text-blue-400'
+                          }`}
+                        >
+                          {sub.name}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <Link
+                  key={group.path}
+                  to={group.path}
+                  className={`px-2.5 xl:px-3 py-2 rounded-xl text-xs xl:text-sm font-medium whitespace-nowrap transition-all ${
+                    isActive(group.path)
+                      ? 'text-blue-600 bg-blue-50 dark:bg-slate-800 dark:text-blue-400 font-semibold'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
-              >
-                {item.name}
-              </Link>
-            ))}
+                >
+                  {group.name}
+                </Link>
+              )
+            )}
           </div>
 
           {/* User Section & Toggles */}
-          <div className="hidden md:flex items-center space-x-3">
+          <div className="hidden lg:flex items-center space-x-2.5 shrink-0">
             <div className="flex items-center space-x-2 border-r pr-3 border-gray-200 dark:border-gray-700">
               <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
                 <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
@@ -185,8 +334,8 @@ const Navbar: React.FC = () => {
             )}
           </div>
 
-          {/* Mobile menu button */}
-          <div className="flex items-center space-x-2 md:hidden">
+          {/* Mobile & Tablet menu button */}
+          <div className="flex items-center space-x-2 lg:hidden">
             <ThemeToggle />
             <button
               aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
@@ -199,12 +348,23 @@ const Navbar: React.FC = () => {
         </div>
       </div>
 
-      {/* Mobile menu */}
+      {/* Mobile & Tablet unified menu */}
       {isMenuOpen && (
-        <div className="md:hidden bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 pt-2 pb-4 space-y-1">
-          <div className="py-2 border-b border-gray-100 dark:border-gray-700 mb-2 flex justify-between items-center">
+        <div className="lg:hidden bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 px-4 pt-2 pb-5 space-y-4 max-h-[82vh] overflow-y-auto">
+          <div className="py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center gap-2">
             <WeatherWidget compact={true} />
             <div className="flex items-center gap-2">
+              <select
+                aria-label="Select display language mobile"
+                value={i18n.language?.split('-')[0] || 'en'}
+                onChange={(e) => i18n.changeLanguage(e.target.value)}
+                className="bg-slate-100 dark:bg-slate-700 px-2 py-1 rounded-lg text-xs font-semibold"
+              >
+                <option value="en">EN</option>
+                <option value="kok">कोंकणी</option>
+                <option value="mr">मराठी</option>
+                <option value="hi">हिन्दी</option>
+              </select>
               <Link
                 to="/eco-tourism"
                 onClick={() => setIsMenuOpen(false)}
@@ -220,18 +380,29 @@ const Navbar: React.FC = () => {
               </button>
             </div>
           </div>
-          {navItems.map((item) => (
-            <Link
-              key={item.path}
-              to={item.path}
-              onClick={() => setIsMenuOpen(false)}
-              className={`block px-3 py-2 rounded-md text-base font-medium ${isActive(item.path)
-                ? 'text-blue-600 bg-blue-50 dark:bg-gray-700 dark:text-blue-400 font-semibold'
-                : 'text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-50 dark:hover:bg-gray-700'
-                }`}
-            >
-              {item.name}
-            </Link>
+
+          {mobileSections.map((sec) => (
+            <div key={sec.heading} className="space-y-1">
+              <p className="px-3 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                {sec.heading}
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
+                {sec.items.map((item) => (
+                  <Link
+                    key={item.path + item.name}
+                    to={item.path}
+                    onClick={() => setIsMenuOpen(false)}
+                    className={`block px-3 py-2 rounded-lg text-sm font-medium ${
+                      isActive(item.path)
+                        ? 'text-blue-600 bg-blue-50 dark:bg-gray-700 dark:text-blue-400 font-semibold'
+                        : 'text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-50 dark:hover:bg-gray-700'
+                    }`}
+                  >
+                    {item.name}
+                  </Link>
+                ))}
+              </div>
+            </div>
           ))}
           <div className="pt-4 border-t border-gray-200 dark:border-gray-700">
             {state.isAuthenticated ? (
