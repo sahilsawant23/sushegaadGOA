@@ -2,31 +2,39 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Bell, Lock, Globe, Shield, Eye, EyeOff, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { API_BASE_URL } from '../config';
+import i18n from '../i18n';
 
 const Settings: React.FC = () => {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
-  const [settings, setSettings] = useState({
-    notifications: {
-      emailBookingConfirmation: true,
-      emailPromotions: false,
-      smsReminders: true,
-      pushNotifications: true
-    },
-    privacy: {
-      profileVisibility: 'public',
-      showBookingHistory: false,
-      allowReviews: true
-    },
-    preferences: {
-      language: 'en',
-      currency: 'INR',
-      timezone: 'Asia/Kolkata'
-    },
-    security: {
-      twoFactorAuth: false,
-      loginAlerts: true
-    }
+  const [settings, setSettings] = useState(() => {
+    try {
+      const saved = localStorage.getItem('user_preferences_settings');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      notifications: {
+        emailBookingConfirmation: true,
+        emailPromotions: false,
+        smsReminders: true,
+        pushNotifications: true
+      },
+      privacy: {
+        profileVisibility: 'public',
+        showBookingHistory: false,
+        allowReviews: true
+      },
+      preferences: {
+        language: 'en',
+        currency: 'INR',
+        timezone: 'Asia/Kolkata'
+      },
+      security: {
+        twoFactorAuth: false,
+        loginAlerts: true
+      }
+    };
   });
 
   const [passwordForm, setPasswordForm] = useState({
@@ -36,7 +44,7 @@ const Settings: React.FC = () => {
   });
 
   const handleSettingChange = (category: string, setting: string, value: any) => {
-    setSettings(prev => ({
+    setSettings((prev: any) => ({
       ...prev,
       [category]: {
         ...prev[category as keyof typeof prev],
@@ -45,18 +53,48 @@ const Settings: React.FC = () => {
     }));
   };
 
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!passwordForm.currentPassword || passwordForm.newPassword.length < 6) {
+      toast.error('Enter current password and a new password (min 6 characters)');
+      return;
+    }
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
       toast.error('New passwords do not match');
       return;
     }
-    toast.success('Password updated successfully');
-    setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    try {
+      const token = localStorage.getItem('token');
+      if (!token) {
+        toast.error('Please log in to update password');
+        return;
+      }
+      const res = await fetch(`${API_BASE_URL}/profile/password`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          currentPassword: passwordForm.currentPassword,
+          newPassword: passwordForm.newPassword
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Failed to update password');
+      toast.success('Password updated successfully');
+      setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
+    } catch (err: any) {
+      toast.error(err.message || 'Could not update password');
+    }
   };
 
   const saveSettings = () => {
-    toast.success('Settings saved successfully');
+    localStorage.setItem('user_preferences_settings', JSON.stringify(settings));
+    if (settings.preferences?.language) {
+      i18n.changeLanguage(settings.preferences.language);
+    }
+    toast.success('Preferences saved and applied!');
   };
 
   return (
@@ -333,6 +371,73 @@ const Settings: React.FC = () => {
                   <div className="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-4 peer-focus:ring-orange-300 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-orange-600"></div>
                 </label>
               </div>
+            </div>
+          </motion.div>
+
+          {/* Data Privacy & DPDP Controls */}
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.6, delay: 0.45 }}
+            className="bg-white rounded-xl shadow-lg p-6 space-y-4"
+          >
+            <h2 className="text-lg font-bold text-gray-900">Your Personal Data &amp; Account Controls</h2>
+            <p className="text-xs text-gray-600">Download a copy of your stored profile, enquiries, and booking records, or permanently delete your account.</p>
+            <div className="flex flex-wrap gap-3">
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const token = localStorage.getItem('token');
+                    if (!token) { toast.error('Please log in first'); return; }
+                    const res = await fetch(`${API_BASE_URL}/profile/export`, {
+                      headers: { Authorization: `Bearer ${token}` }
+                    });
+                    if (!res.ok) throw new Error('Export failed');
+                    const data = await res.json();
+                    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `sushegaad-goa-data-export.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    document.body.removeChild(a);
+                    URL.revokeObjectURL(url);
+                    toast.success('Personal data exported!');
+                  } catch {
+                    toast.error('Failed to export data');
+                  }
+                }}
+                className="px-4 py-2 bg-slate-900 hover:bg-slate-800 text-white rounded-lg text-xs font-bold"
+              >
+                Download My Data (JSON)
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const pw = window.prompt('Enter your current password to permanently delete your account:');
+                  if (!pw) return;
+                  try {
+                    const token = localStorage.getItem('token');
+                    const res = await fetch(`${API_BASE_URL}/profile`, {
+                      method: 'DELETE',
+                      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                      body: JSON.stringify({ password: pw })
+                    });
+                    const d = await res.json();
+                    if (!res.ok) throw new Error(d.message || 'Deletion failed');
+                    localStorage.removeItem('token');
+                    toast.success('Account deleted.');
+                    window.location.href = '/';
+                  } catch (err: any) {
+                    toast.error(err.message || 'Could not delete account');
+                  }
+                }}
+                className="px-4 py-2 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold"
+              >
+                Delete My Account
+              </button>
             </div>
           </motion.div>
 

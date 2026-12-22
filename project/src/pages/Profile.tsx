@@ -242,7 +242,7 @@ const Profile: React.FC = () => {
                   </div>
                   {state.isAdmin && (
                     <button
-                      onClick={() => navigate('/admin')}
+                      onClick={() => navigate('/admin/dashboard')}
                       className="bg-white text-blue-600 px-4 py-2 rounded-lg font-medium hover:bg-blue-50 transition-colors shadow-lg"
                     >
                       Admin Dashboard
@@ -467,16 +467,18 @@ const Profile: React.FC = () => {
               className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-6"
             >
               <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-lg text-center transition-colors duration-200">
-                <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">5</div>
-                <div className="text-gray-600 dark:text-gray-300">Tours Completed</div>
+                <div className="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">{myPayments.length}</div>
+                <div className="text-gray-600 dark:text-gray-300">Verified Orders &amp; Bookings</div>
               </div>
               <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-lg text-center transition-colors duration-200">
                 <div className="text-3xl font-bold text-green-600 dark:text-green-400 mb-2">{wishlistState.items.length}</div>
                 <div className="text-gray-600 dark:text-gray-300">Wishlist Items</div>
               </div>
               <div className="bg-white dark:bg-gray-800 rounded-xl p-6 shadow-lg text-center transition-colors duration-200">
-                <div className="text-3xl font-bold text-orange-600 dark:text-orange-400 mb-2">4.8</div>
-                <div className="text-gray-600 dark:text-gray-300">Average Rating</div>
+                <div className="text-3xl font-bold text-orange-600 dark:text-orange-400 mb-2">
+                  ₹{myPayments.reduce((s, p) => s + Number(p.amount || 0), 0).toLocaleString()}
+                </div>
+                <div className="text-gray-600 dark:text-gray-300">Local Tourism Spent</div>
               </div>
             </motion.div>
           )

@@ -125,3 +125,111 @@ CREATE TABLE IF NOT EXISTS destinations (
   image_url VARCHAR(500),
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+
+-- 9. Community Enquiries, Artisan Products, Trust & Impact Tables
+CREATE TABLE IF NOT EXISTS business_enquiries (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  target_type VARCHAR(50) NOT NULL,
+  target_id VARCHAR(100) NOT NULL,
+  target_name VARCHAR(255) NOT NULL,
+  partner_user_id INT NULL,
+  customer_user_id INT NULL,
+  customer_name VARCHAR(255) NOT NULL,
+  customer_email VARCHAR(255) NOT NULL,
+  customer_phone VARCHAR(50) NULL,
+  preferred_date VARCHAR(50) NULL,
+  guests INT DEFAULT 1,
+  message TEXT NOT NULL,
+  status ENUM('New', 'Contacted', 'Confirmed', 'Closed') DEFAULT 'New',
+  partner_reply TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS marketplace_products (
+  id VARCHAR(100) PRIMARY KEY,
+  vendor_user_id INT NULL,
+  title VARCHAR(255) NOT NULL,
+  artisan_name VARCHAR(255) NOT NULL,
+  taluka VARCHAR(100) DEFAULT 'Tiswadi',
+  origin_village VARCHAR(120) NULL,
+  location VARCHAR(255) NOT NULL,
+  category VARCHAR(100) NOT NULL,
+  price DECIMAL(10, 2) NOT NULL,
+  stock INT DEFAULT 10,
+  image VARCHAR(500) NULL,
+  story TEXT NULL,
+  women_led BOOLEAN DEFAULT FALSE,
+  eco_certified BOOLEAN DEFAULT FALSE,
+  status ENUM('Pending Review', 'Active', 'Rejected') DEFAULT 'Pending Review',
+  verification_tier VARCHAR(50) DEFAULT 'Pending Verification',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS fraud_reports (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  target_type VARCHAR(50) NOT NULL,
+  target_id VARCHAR(100) NOT NULL,
+  target_name VARCHAR(255) NULL,
+  reporter_name VARCHAR(255) NULL,
+  reporter_email VARCHAR(255) NULL,
+  reason VARCHAR(150) NOT NULL,
+  details TEXT NOT NULL,
+  status ENUM('Open', 'Investigating', 'Resolved', 'Dismissed') DEFAULT 'Open',
+  admin_notes TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS analytics_events (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  event_type VARCHAR(50) NOT NULL,
+  target_type VARCHAR(50) NOT NULL,
+  target_id VARCHAR(100) NOT NULL,
+  taluka VARCHAR(100) NULL,
+  women_led BOOLEAN DEFAULT FALSE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS admin_audit_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  admin_user_id INT NULL,
+  action VARCHAR(100) NOT NULL,
+  target_type VARCHAR(60) NOT NULL,
+  target_id VARCHAR(100) NOT NULL,
+  details TEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  payment_ref VARCHAR(60) NOT NULL UNIQUE,
+  user_id INT DEFAULT NULL,
+  category VARCHAR(50) NOT NULL,
+  title VARCHAR(255) NOT NULL,
+  customer_name VARCHAR(255) NOT NULL,
+  customer_email VARCHAR(255) NOT NULL,
+  customer_phone VARCHAR(50) DEFAULT NULL,
+  details_json LONGTEXT,
+  amount DECIMAL(10, 2) NOT NULL,
+  currency VARCHAR(10) DEFAULT 'INR',
+  razorpay_order_id VARCHAR(100) DEFAULT NULL,
+  razorpay_payment_id VARCHAR(100) DEFAULT NULL,
+  status VARCHAR(50) DEFAULT 'Pending',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS consent_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  user_id INT NULL,
+  email VARCHAR(255) NOT NULL,
+  consent_type VARCHAR(80) NOT NULL,
+  terms_version VARCHAR(40) DEFAULT '2026-12',
+  accepted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS group_trips (
+  code VARCHAR(40) PRIMARY KEY,
+  data_json LONGTEXT NOT NULL,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+

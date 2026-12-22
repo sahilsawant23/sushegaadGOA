@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { CULINARY_EXPERIENCES } from '../data/culinaryData';
 import { CulinaryExperience } from '../types';
-import { Utensils, Star, MapPin, CheckCircle2, X, Loader, Download, Printer } from 'lucide-react';
+import { Utensils, Star, MapPin, CheckCircle2, X, Loader, Download, Printer, MessageSquare, Flag } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
+import EnquiryModal from '../components/common/EnquiryModal';
+import ReportModal from '../components/common/ReportModal';
 import {
   launchUnifiedRazorpayCheckout,
   downloadPaymentReceiptTxt,
@@ -18,6 +20,8 @@ const CulinaryExperiences: React.FC = () => {
   const [experiences, setExperiences] = useState<CulinaryExperience[]>(CULINARY_EXPERIENCES);
   const [selectedFilter, setSelectedFilter] = useState<string>('All');
   const [selectedExp, setSelectedExp] = useState<CulinaryExperience | null>(null);
+  const [enquiryExp, setEnquiryExp] = useState<CulinaryExperience | null>(null);
+  const [reportExp, setReportExp] = useState<CulinaryExperience | null>(null);
   const [guests, setGuests] = useState(2);
   const [mealDate, setMealDate] = useState('');
   const [timeSlot, setTimeSlot] = useState('Lunch (1:00 PM)');
@@ -48,8 +52,8 @@ const CulinaryExperiences: React.FC = () => {
                 dietary: 'Multi-course Seafood' as const,
                 rating: Number(r.rating || 4.9),
                 reviewCount: Number(r.active_bookings || 18),
-                image: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&q=80&w=900',
-                description: `Admin-verified ${r.type} at ${r.location}. Instant table, sunbed & authentic Goan coastal dining reservation.`,
+                image: r.image_url ? getImageUrl(r.image_url) : 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&q=80&w=900',
+                description: r.description || `Platform-reviewed ${r.type} at ${r.location}. Connect directly or book authentic Goan dining & hospitality.`,
                 highlights: [
                   r.capacity_inventory || r.capacityOrInventory || 'Beachfront Seating & Sunbeds',
                   `License Verified: ${r.license_number || r.licenseNumber || 'Goa Tourism'}`,
@@ -170,7 +174,7 @@ const CulinaryExperiences: React.FC = () => {
                 </div>
               </div>
 
-              <div className="p-6 pt-0 border-t border-slate-100 dark:border-slate-800/80 mt-auto flex items-center justify-between">
+              <div className="p-6 pt-3 border-t border-slate-100 dark:border-slate-800/80 mt-auto flex items-center justify-between gap-2">
                 <div>
                   <span className="text-xs text-slate-400 block font-medium">Per Person</span>
                   <span className="text-xl font-black text-slate-900 dark:text-white">
@@ -178,12 +182,32 @@ const CulinaryExperiences: React.FC = () => {
                   </span>
                 </div>
 
-                <button
-                  onClick={() => setSelectedExp(exp)}
-                  className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-5 py-3 rounded-2xl shadow-md transition"
-                >
-                  Reserve &amp; Pay
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Send enquiry to ${exp.hostName}`}
+                    onClick={() => setEnquiryExp(exp)}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-rose-500 hover:text-rose-600 transition"
+                    title="Send Direct Enquiry"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Report ${exp.title}`}
+                    onClick={() => setReportExp(exp)}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 transition"
+                    title="Report Listing"
+                  >
+                    <Flag className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => setSelectedExp(exp)}
+                    className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs px-4 py-3 rounded-2xl shadow-md transition"
+                  >
+                    Reserve
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -379,6 +403,26 @@ const CulinaryExperiences: React.FC = () => {
               </div>
             </div>
           </div>
+        )}
+
+        {enquiryExp && (
+          <EnquiryModal
+            isOpen={Boolean(enquiryExp)}
+            onClose={() => setEnquiryExp(null)}
+            targetType="shack"
+            targetId={enquiryExp.id.replace(/^partner-/, '')}
+            targetName={enquiryExp.title}
+          />
+        )}
+
+        {reportExp && (
+          <ReportModal
+            isOpen={Boolean(reportExp)}
+            onClose={() => setReportExp(null)}
+            targetType="culinary"
+            targetId={reportExp.id.replace(/^partner-/, '')}
+            targetName={reportExp.title}
+          />
         )}
 
       </div>

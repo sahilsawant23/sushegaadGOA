@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Star, Clock, Users, MapPin, Calendar, Heart, ArrowLeft, Check, X } from 'lucide-react';
 import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import ShareButton from '../components/common/ShareButton';
 import { API_BASE_URL } from '../config';
@@ -18,6 +19,9 @@ const TourDetails: React.FC = () => {
   const [isWishlisted, setIsWishlisted] = useState(false);
   const [tour, setTour] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   React.useEffect(() => {
     setLoading(true);
@@ -270,7 +274,7 @@ const TourDetails: React.FC = () => {
                       <div className="flex items-center space-x-2">
                         <h3 className="font-bold text-gray-900">Hosted by {tour.guide_name}</h3>
                         {tour.guide_verified ? (
-                          <span className="bg-blue-600 text-white text-xs px-2 py-0.5 rounded-full flex items-center space-x-1" title="Government Verified Local">
+                          <span className="bg-blue-600 text-white text-xs px-2 py-0.5 rounded-full flex items-center space-x-1" title="Platform Verified Local">
                             <Check className="w-3 h-3" />
                             <span>Verified Local</span>
                           </span>
@@ -398,6 +402,85 @@ const TourDetails: React.FC = () => {
                       </div>
                       <div className="text-gray-600">Based on {tour.reviewCount} reviews</div>
                     </div>
+
+                    {state.isAuthenticated && (
+                      <form
+                        onSubmit={async (e) => {
+                          e.preventDefault();
+                          if (!reviewComment.trim()) {
+                            toast.error('Please write a short review comment.');
+                            return;
+                          }
+                          setSubmittingReview(true);
+                          try {
+                            const token = localStorage.getItem('token');
+                            const r = await fetch(`${API_BASE_URL}/reviews`, {
+                              method: 'POST',
+                              headers: {
+                                'Content-Type': 'application/json',
+                                ...(token ? { Authorization: `Bearer ${token}` } : {})
+                              },
+                              body: JSON.stringify({
+                                tourId: tour.id,
+                                rating: reviewRating,
+                                comment: reviewComment.trim()
+                              })
+                            });
+                            if (!r.ok) throw new Error('Could not submit review');
+                            toast.success('Review submitted!');
+                            setTour((prev: any) => ({
+                              ...prev,
+                              reviewCount: (prev.reviewCount || 0) + 1,
+                              reviews: [
+                                {
+                                  id: Date.now(),
+                                  user_name: state.profile?.full_name || 'Traveler',
+                                  rating: reviewRating,
+                                  comment: reviewComment.trim(),
+                                  created_at: new Date().toISOString()
+                                },
+                                ...(prev.reviews || [])
+                              ]
+                            }));
+                            setReviewComment('');
+                          } catch {
+                            toast.error('Failed to submit review');
+                          } finally {
+                            setSubmittingReview(false);
+                          }
+                        }}
+                        className="mb-8 bg-blue-50/70 border border-blue-100 rounded-xl p-5 space-y-3"
+                      >
+                        <h4 className="font-bold text-gray-900 text-sm">Share Your Honest Experience</h4>
+                        <div className="flex items-center gap-2">
+                          <label className="text-xs font-semibold text-gray-600">Rating:</label>
+                          <select
+                            aria-label="Select review rating"
+                            value={reviewRating}
+                            onChange={(e) => setReviewRating(Number(e.target.value))}
+                            className="px-3 py-1.5 rounded-lg border border-gray-300 text-sm bg-white"
+                          >
+                            {[5, 4, 3, 2, 1].map((n) => (
+                              <option key={n} value={n}>{n} Star{n > 1 ? 's' : ''}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={reviewComment}
+                          onChange={(e) => setReviewComment(e.target.value)}
+                          placeholder="How did the local guide or experience go?"
+                          className="w-full px-3 py-2 rounded-lg border border-gray-300 text-sm bg-white"
+                        />
+                        <button
+                          type="submit"
+                          disabled={submittingReview}
+                          className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold"
+                        >
+                          {submittingReview ? 'Submitting...' : 'Submit Review'}
+                        </button>
+                      </form>
+                    )}
 
                     <div className="space-y-6">
                       {tour.reviews && tour.reviews.length > 0 ? (

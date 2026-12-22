@@ -155,6 +155,31 @@ const Bookings: React.FC = () => {
     }
   };
 
+  const downloadBookingVoucher = (booking: any) => {
+    const content = [
+      'SUSHEGAAD GOA — BOOKING VOUCHER',
+      '==========================================',
+      `Booking ID   : ${booking.id}`,
+      `Experience   : ${booking.tour?.title || 'Goa Booking'}`,
+      `Location     : ${booking.tour?.location || 'Goa'}`,
+      `Date         : ${new Date(booking.date).toLocaleDateString('en-IN')}`,
+      `Guests       : ${booking.guests || 1}`,
+      `Amount Paid  : ₹${Number(booking.totalPrice || 0).toLocaleString('en-IN')}`,
+      `Status       : ${(booking.status || 'confirmed').toUpperCase()}`,
+      '=========================================='
+    ].join('\n');
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `Sushegaad-Voucher-${booking.id}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast.success('Voucher downloaded!');
+  };
+
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -316,7 +341,10 @@ const Bookings: React.FC = () => {
                     {/* Only show cancel button for upcoming bookings */}
                     {activeTab === 'upcoming' && (booking.status === 'confirmed' || booking.status === 'assigned') && (
                       <>
-                        <button className="flex items-center space-x-1 text-blue-600 hover:text-blue-700 transition-colors">
+                        <button
+                          onClick={() => downloadBookingVoucher(booking)}
+                          className="flex items-center space-x-1 text-blue-600 hover:text-blue-700 transition-colors"
+                        >
                           <Download className="h-4 w-4" />
                           <span>Voucher</span>
                         </button>
@@ -344,7 +372,10 @@ const Bookings: React.FC = () => {
                     {/* Past bookings - no cancel button */}
                     {activeTab === 'past' && booking.status === 'completed' && (
                       <>
-                        <button className="flex items-center space-x-1 text-blue-600 hover:text-blue-700 transition-colors">
+                        <button
+                          onClick={() => downloadBookingVoucher(booking)}
+                          className="flex items-center space-x-1 text-blue-600 hover:text-blue-700 transition-colors"
+                        >
                           <Download className="h-4 w-4" />
                           <span>Voucher</span>
                         </button>

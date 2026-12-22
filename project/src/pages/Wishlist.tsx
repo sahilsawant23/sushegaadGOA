@@ -220,7 +220,7 @@ const Wishlist: React.FC = () => {
                       {beach.bestFor.slice(0, 2).join(', ')}
                     </div>
                     <Link
-                      to={`/destinations/beach/${beach.id}`}
+                      to={`/destination/beach/${beach.id}`}
                       className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
                     >
                       Explore
@@ -382,7 +382,7 @@ const Wishlist: React.FC = () => {
           <p className="text-gray-600 dark:text-gray-400 mb-6">Start exploring and save your favorite {activeTab === 'places' ? 'hotels & dining spots' : activeTab} to your wishlist</p>
           <div className="flex flex-wrap items-center justify-center gap-4">
             <Link
-              to={activeTab === 'tours' ? '/tours' : activeTab === 'beaches' ? '/destinations' : activeTab === 'nightlife' ? '/destinations' : '/stays'}
+              to={activeTab === 'tours' ? '/tours' : activeTab === 'beaches' ? '/destinations' : activeTab === 'nightlife' ? '/destinations' : '/places'}
               className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-lg transition-colors font-medium shadow-md shadow-blue-500/20"
             >
               Explore {activeTab === 'places' ? 'Stays & Dining' : activeTab.charAt(0).toUpperCase() + activeTab.slice(1)}

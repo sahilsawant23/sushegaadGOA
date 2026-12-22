@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
-import { Lock, MapPin, ArrowRight, Loader } from 'lucide-react';
+import { MapPin, Loader, ArrowRight } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { API_BASE_URL } from '../config';
 import { hiddenGemsData } from '../data/hiddenGemsData';
 
@@ -17,8 +16,6 @@ interface Gem {
 }
 
 const HiddenGems: React.FC = () => {
-    const { state } = useAuth();
-    const { isAuthenticated } = state;
     const [gems, setGems] = useState<Gem[]>([]);
     const [loading, setLoading] = useState(true);
 
@@ -94,43 +91,7 @@ const HiddenGems: React.FC = () => {
                     <div className="flex items-center justify-center py-20">
                         <Loader className="w-10 h-10 animate-spin text-amber-500" />
                     </div>
-                ) : !isAuthenticated ? (
-                    /* LOCKED STATE */
-                    <motion.div
-                        initial={{ opacity: 0, y: 20 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        className="flex flex-col items-center justify-center py-20 text-center"
-                    >
-                        <div className="bg-gray-100 dark:bg-gray-800 p-8 rounded-full mb-8 shadow-inner relative group">
-                            <Lock className="w-24 h-24 text-gray-400 dark:text-gray-500 group-hover:text-amber-500 transition-colors duration-500" />
-                            <div className="absolute inset-0 border-4 border-dashed border-gray-300 dark:border-gray-600 rounded-full animate-spin-slow"></div>
-                        </div>
-
-                        <h2 className="text-3xl font-bold text-gray-900 dark:text-white mb-4">
-                            This Content is Locked
-                        </h2>
-                        <p className="text-lg text-gray-600 dark:text-gray-400 max-w-md mb-8">
-                            Join our community of explorers to unlock these exclusive locations. It's free and takes less than a minute!
-                        </p>
-
-                        <div className="flex flex-col sm:flex-row gap-4">
-                            <Link
-                                to="/login"
-                                className="px-8 py-3 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold shadow-lg shadow-amber-500/30 transition-all transform hover:scale-105 flex items-center justify-center"
-                            >
-                                Login to Unlock
-                                <ArrowRight className="ml-2 w-5 h-5" />
-                            </Link>
-                            <Link
-                                to="/register"
-                                className="px-8 py-3 bg-white dark:bg-gray-800 border-2 border-gray-200 dark:border-gray-700 hover:border-amber-500 dark:hover:border-amber-500 text-gray-900 dark:text-white rounded-lg font-bold transition-all flex items-center justify-center"
-                            >
-                                Create Account
-                            </Link>
-                        </div>
-                    </motion.div>
                 ) : (
-                    /* UNLOCKED STATE */
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-12">
                         {gems.map((gem, index) => {
                             const details = gem.details || {};

@@ -187,6 +187,7 @@ export const Rentals: React.FC = () => {
       const bookingId = 'GOA-RENT-' + Math.floor(100000 + Math.random() * 900000);
       const bookingData = {
         bookingId,
+        vehicleId: activeVehicle?.id,
         customerName: customerDetails.fullName,
         customerEmail: customerDetails.email || 'customer@example.com',
         customerPhone: customerDetails.phone,
@@ -230,12 +231,19 @@ export const Rentals: React.FC = () => {
         if (token) {
           headers['Authorization'] = `Bearer ${token}`;
         }
-        await fetch(`${API_BASE_URL}/rentals/book`, {
+        const res = await fetch(`${API_BASE_URL}/rentals/book`, {
           method: 'POST',
           headers,
           body: JSON.stringify(bookingData)
         });
-      } catch (err) {}
+        if (!res.ok) {
+          toast.error('Server booking confirmation failed. Please check your details.');
+          return;
+        }
+      } catch (err) {
+        toast.error('Could not reach server to record booking.');
+        return;
+      }
 
       toast.success(paymentId 
         ? `Razorpay Payment Successful! Txn ID: ${paymentId}` 

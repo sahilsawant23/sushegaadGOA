@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import toast from 'react-hot-toast';
 
 import { API_BASE_URL } from '../config';
 
@@ -17,6 +18,7 @@ const GuideDashboard: React.FC = () => {
     const navigate = useNavigate();
     const [activeTab, setActiveTab] = useState<'overview' | 'bookings' | 'documents' | 'portfolio' | 'profile'>('overview');
     const [data, setData] = useState<any>(null);
+    const [enquiries, setEnquiries] = useState<any[]>([]);
     const [loading, setLoading] = useState(true);
     const [menuOpen, setMenuOpen] = useState(false);
     const [selectedBooking, setSelectedBooking] = useState<any>(null);
@@ -48,9 +50,14 @@ const GuideDashboard: React.FC = () => {
     const fetchDashboardData = async (silent = false) => {
         try {
             const token = localStorage.getItem('token');
-            const res = await fetch(`${API_BASE_URL}/guide/dashboard`, {
-                headers: { Authorization: `Bearer ${token}` }
-            });
+            const [res, enqRes] = await Promise.all([
+                fetch(`${API_BASE_URL}/guide/dashboard`, { headers: { Authorization: `Bearer ${token}` } }),
+                fetch(`${API_BASE_URL}/enquiries/partner`, { headers: { Authorization: `Bearer ${token}` } })
+            ]);
+            if (enqRes.ok) {
+                const enqList = await enqRes.json();
+                setEnquiries(Array.isArray(enqList) ? enqList : []);
+            }
             if (res.ok) {
                 const dashboardData = await res.json();
                 setData(dashboardData);
@@ -762,6 +769,55 @@ const GuideDashboard: React.FC = () => {
                                             </tbody>
                                         </table>
                                     </div>
+                                </div>
+                                {/* Direct Tourist Enquiries from /guides */}
+                                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/60 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
+                                    <div className="flex items-center justify-between">
+                                        <h4 className="font-bold text-slate-900 dark:text-white text-base flex items-center gap-2">
+                                            <MessageSquare size={18} className="text-blue-500" />
+                                            <span>Direct Tourist Enquiries ({enquiries.length})</span>
+                                        </h4>
+                                    </div>
+                                    {enquiries.length === 0 ? (
+                                        <p className="text-xs text-slate-500 dark:text-slate-400">No direct enquiries yet. Once verified, tourists on /guides can message you directly.</p>
+                                    ) : (
+                                        <div className="space-y-3">
+                                            {enquiries.map((enq: any) => (
+                                                <div key={enq.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 space-y-2">
+                                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                                        <div>
+                                                            <p className="text-sm font-bold text-slate-900 dark:text-white">{enq.customer_name} • {enq.guests || 1} Guests</p>
+                                                            <p className="text-xs text-slate-500">{enq.customer_email} {enq.customer_phone ? `• ${enq.customer_phone}` : ''} {enq.preferred_date ? `• Preferred: ${enq.preferred_date}` : ''}</p>
+                                                        </div>
+                                                        <select
+                                                            aria-label={`Update enquiry ${enq.id} status`}
+                                                            value={enq.status}
+                                                            onChange={async (e) => {
+                                                                const nextStatus = e.target.value;
+                                                                const token = localStorage.getItem('token');
+                                                                const r = await fetch(`${API_BASE_URL}/enquiries/${enq.id}/status`, {
+                                                                    method: 'PUT',
+                                                                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                                                    body: JSON.stringify({ status: nextStatus })
+                                                                });
+                                                                if (r.ok) {
+                                                                    setEnquiries((prev: any[]) => prev.map((x) => x.id === enq.id ? { ...x, status: nextStatus } : x));
+                                                                    toast.success(`Enquiry marked ${nextStatus}`);
+                                                                }
+                                                            }}
+                                                            className="px-2.5 py-1 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                                                        >
+                                                            <option value="New">New</option>
+                                                            <option value="Contacted">Contacted</option>
+                                                            <option value="Confirmed">Confirmed</option>
+                                                            <option value="Closed">Closed</option>
+                                                        </select>
+                                                    </div>
+                                                    <p className="text-xs text-slate-700 dark:text-slate-300">{enq.message}</p>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    )}
                                 </div>
                             </motion.div>
                         )}

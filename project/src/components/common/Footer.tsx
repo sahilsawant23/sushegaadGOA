@@ -32,13 +32,13 @@ const Footer: React.FC = () => {
 
           {/* Col 2: Explore & Plan */}
           <div>
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Explore & Plan</h3>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 mb-3">Explore &amp; Discover</h3>
             <ul className="space-y-2 text-xs">
-              <li><Link to="/" className="text-slate-300 hover:text-white transition-colors">Home</Link></li>
-              <li><Link to="/tours" className="text-slate-300 hover:text-white transition-colors">Tours & Activities</Link></li>
+              <li><Link to="/discover" className="text-blue-400 font-semibold hover:text-white transition-colors">Discover Local Goa</Link></li>
+              <li><Link to="/homestays" className="text-slate-300 hover:text-white transition-colors">Family Homestays</Link></li>
+              <li><Link to="/guides" className="text-slate-300 hover:text-white transition-colors">Verified Local Guides</Link></li>
+              <li><Link to="/experiences" className="text-slate-300 hover:text-white transition-colors">Village &amp; Farm Visits</Link></li>
               <li><Link to="/rentals" className="text-slate-300 hover:text-white transition-colors">Vehicle Rentals</Link></li>
-              <li><Link to="/destinations" className="text-slate-300 hover:text-white transition-colors">Destinations</Link></li>
-              <li><Link to="/group-planner" className="text-slate-300 hover:text-white transition-colors">Group Trip Planner</Link></li>
             </ul>
           </div>
 

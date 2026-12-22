@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useParams, useLocation, useNavigate } from 'react-router-dom';
-import { Calendar, Users, CreditCard, Lock, ArrowLeft } from 'lucide-react';
+import { Calendar, Users, Lock, ArrowLeft } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { API_BASE_URL } from '../config';
@@ -475,66 +475,23 @@ const Booking: React.FC = () => {
                 <div className="space-y-6">
                   <div className="flex items-center space-x-2 mb-4">
                     <Lock className="h-5 w-5 text-green-600" />
-                    <span className="text-sm text-gray-600">Your payment information is secure and encrypted</span>
+                    <span className="text-sm text-gray-600">Encrypted checkout via Razorpay (UPI, Cards, NetBanking)</span>
                   </div>
 
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Cardholder Name
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.paymentInfo.cardholderName}
-                      onChange={(e) => handleInputChange('paymentInfo', 'cardholderName', e.target.value)}
-                      className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      placeholder="John Doe"
-                      required
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-sm font-medium text-gray-700 mb-2">
-                      Card Number
-                    </label>
-                    <div className="relative">
-                      <CreditCard className="absolute left-3 top-1/2 transform -translate-y-1/2 h-5 w-5 text-gray-400" />
-                      <input
-                        type="text"
-                        value={formData.paymentInfo.cardNumber}
-                        onChange={(e) => handleInputChange('paymentInfo', 'cardNumber', e.target.value)}
-                        className="w-full pl-10 pr-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        placeholder="1234 5678 9012 3456"
-                        required
-                      />
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        Expiry Date
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.paymentInfo.expiryDate}
-                        onChange={(e) => handleInputChange('paymentInfo', 'expiryDate', e.target.value)}
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        placeholder="MM/YY"
-                        required
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 mb-2">
-                        CVV
-                      </label>
-                      <input
-                        type="text"
-                        value={formData.paymentInfo.cvv}
-                        onChange={(e) => handleInputChange('paymentInfo', 'cvv', e.target.value)}
-                        className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        placeholder="123"
-                        required
-                      />
+                  <div className="bg-blue-50 border border-blue-200 rounded-xl p-5 space-y-3">
+                    <h4 className="font-bold text-gray-900 text-base">Ready to Complete Secure Payment</h4>
+                    <p className="text-sm text-gray-600">
+                      Click <strong>Complete Booking</strong> below to open the official Razorpay payment modal. No card numbers are stored on our servers.
+                    </p>
+                    <div className="grid grid-cols-2 gap-3 pt-2 text-sm">
+                      <div className="bg-white rounded-lg p-3 border border-blue-100">
+                        <span className="text-xs text-gray-500 block">Selected Date</span>
+                        <span className="font-semibold text-gray-900">{formData.date || 'Select in Step 1'}</span>
+                      </div>
+                      <div className="bg-white rounded-lg p-3 border border-blue-100">
+                        <span className="text-xs text-gray-500 block">Total Amount</span>
+                        <span className="font-bold text-blue-600">₹{totalPrice.toLocaleString('en-IN')}</span>
+                      </div>
                     </div>
                   </div>
                 </div>

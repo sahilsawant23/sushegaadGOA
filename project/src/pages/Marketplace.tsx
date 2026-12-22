@@ -1,18 +1,31 @@
 import React, { useState, useEffect } from 'react';
 import { ARTISAN_PRODUCTS } from '../data/marketplaceData';
 import { ArtisanProduct } from '../types';
-import { ShoppingBag, Star, ShieldCheck, MapPin, Search, Heart, CheckCircle2, Loader, Plus, Minus, Download, Printer } from 'lucide-react';
+import { ShoppingBag, Star, ShieldCheck, MapPin, Search, Heart, CheckCircle2, Loader, Plus, Minus, Download, Printer, MessageSquare, Flag, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { API_BASE_URL } from '../config';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
 import { downloadPaymentReceiptTxt, printPaymentReceiptPdf, PaymentRecord } from '../utils/paymentUtils';
+import { GOA_TALUKAS } from '../data/goaTalukas';
+import EnquiryModal from '../components/common/EnquiryModal';
+import ReportModal from '../components/common/ReportModal';
+
+interface ExtendedProduct extends ArtisanProduct {
+  taluka?: string;
+  womenLed?: boolean;
+  verificationTier?: string;
+}
 
 const Marketplace: React.FC = () => {
   const { state: authState } = useAuth();
-  const [products] = useState<ArtisanProduct[]>(ARTISAN_PRODUCTS);
+  const [products, setProducts] = useState<ExtendedProduct[]>(ARTISAN_PRODUCTS);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
+  const [selectedTaluka, setSelectedTaluka] = useState<string>('All');
+  const [womenLedOnly, setWomenLedOnly] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [enquiryProduct, setEnquiryProduct] = useState<ExtendedProduct | null>(null);
+  const [reportProduct, setReportProduct] = useState<ExtendedProduct | null>(null);
   const [cart, setCart] = useState<{ product: ArtisanProduct; quantity: number }[]>(() => {
     try {
       const saved = localStorage.getItem('goa_marketplace_cart');
@@ -48,14 +61,54 @@ const Marketplace: React.FC = () => {
     }
   }, [authState.profile, authState.user]);
 
+  useEffect(() => {
+    const fetchLiveProducts = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/marketplace/products`);
+        if (res.ok) {
+          const rows = await res.json();
+          if (Array.isArray(rows) && rows.length > 0) {
+            const mapped: ExtendedProduct[] = rows.map((p: any) => ({
+              id: String(p.id),
+              title: p.title,
+              artisanName: p.artisan_name || p.artisanName || 'Local Goan Artisan',
+              location: p.location || p.taluka || 'Goa',
+              taluka: p.taluka || 'Goa',
+              originVillage: p.origin_village || p.originVillage || p.taluka || 'Goa',
+              price: Number(p.price || 500),
+              rating: Number(p.rating || 4.8),
+              reviewCount: Number(p.review_count || 18),
+              category: p.category || 'Handicrafts',
+              ecoCertified: Boolean(p.eco_certified ?? p.ecoCertified),
+              womenLed: Boolean(p.women_led ?? p.womenLed),
+              verificationTier: p.verification_tier || 'Platform Verified',
+              stock: Number(p.stock || 10),
+              image: p.image || 'https://images.unsplash.com/photo-1578749556568-bc2c40e68b61?auto=format&fit=crop&q=80&w=800',
+              story: p.story || 'Authentic Goan craft made locally.'
+            }));
+            setProducts(mapped);
+          }
+        }
+      } catch {
+        // Fallback to ARTISAN_PRODUCTS
+      }
+    };
+    fetchLiveProducts();
+  }, []);
+
   const categories = ['All', 'Feni & Spirits', 'Cashews & Spices', 'Handicrafts', 'Kunbi Textiles', 'Sweets & Preserves'];
 
   const filteredProducts = products.filter((item) => {
     const matchesCat = selectedCategory === 'All' || item.category === selectedCategory;
+    const matchesTaluka =
+      selectedTaluka === 'All' ||
+      String(item.taluka || item.location || '').toLowerCase().includes(selectedTaluka.toLowerCase());
+    const matchesWomen = !womenLedOnly || Boolean(item.womenLed) || item.story.toLowerCase().includes('women');
     const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
                           item.artisanName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          item.location.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchesCat && matchesSearch;
+                          item.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
+                          (item.originVillage || '').toLowerCase().includes(searchQuery.toLowerCase());
+    return matchesCat && matchesTaluka && matchesWomen && matchesSearch;
   });
 
   const addToCart = (product: ArtisanProduct) => {
@@ -249,34 +302,70 @@ const Marketplace: React.FC = () => {
         </div>
 
         {/* Filter & Search Bar */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8">
-          {/* Categories */}
-          <div className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-none">
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                onClick={() => setSelectedCategory(cat)}
-                className={`px-4 py-2.5 rounded-2xl text-sm font-semibold whitespace-nowrap transition-all ${
-                  selectedCategory === cat
-                    ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
-                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
-                }`}
-              >
-                {cat}
-              </button>
-            ))}
+        <div className="flex flex-col gap-4 mb-8">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Categories */}
+            <div className="flex items-center space-x-2 overflow-x-auto pb-2 scrollbar-none">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`px-4 py-2.5 rounded-2xl text-sm font-semibold whitespace-nowrap transition-all ${
+                    selectedCategory === cat
+                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+
+            {/* Search */}
+            <div className="relative min-w-[260px]">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Search cashews, feni, village..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              />
+            </div>
           </div>
 
-          {/* Search */}
-          <div className="relative min-w-[260px]">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search cashews, feni, sarees..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
-            />
+          <div className="flex flex-wrap items-center gap-3">
+            <select
+              aria-label="Filter crafts by Goan taluka"
+              value={selectedTaluka}
+              onChange={(e) => setSelectedTaluka(e.target.value)}
+              className="px-4 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm text-slate-800 dark:text-white"
+            >
+              <option value="All">All 12 Talukas</option>
+              {GOA_TALUKAS.map((t) => (
+                <option key={t.name} value={t.name}>{t.name} ({t.district})</option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() => setWomenLedOnly(!womenLedOnly)}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition ${
+                womenLedOnly
+                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-purple-400'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Women-Led &amp; SHG Collectives Only</span>
+            </button>
+
+            <Link
+              to="/vendor/register"
+              className="ml-auto text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
+            >
+              Are you a Goan artisan or SHG? List your crafts free →
+            </Link>
           </div>
         </div>
 
@@ -302,7 +391,13 @@ const Marketplace: React.FC = () => {
                     {product.ecoCertified && (
                       <span className="flex items-center space-x-1 px-2.5 py-0.5 bg-emerald-500/90 text-white text-xs font-bold rounded-lg shadow-sm">
                         <ShieldCheck className="w-3 h-3" />
-                        <span>Eco Certified</span>
+                        <span>{product.verificationTier || 'Platform Verified'}</span>
+                      </span>
+                    )}
+                    {(product.womenLed || product.story.toLowerCase().includes('women')) && (
+                      <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 bg-purple-600/90 text-white text-[11px] font-bold rounded-lg shadow-sm">
+                        <Sparkles className="w-3 h-3" />
+                        <span>Women-Led / SHG</span>
                       </span>
                     )}
                   </div>
@@ -339,7 +434,7 @@ const Marketplace: React.FC = () => {
               </div>
 
               {/* Price & Action */}
-              <div className="p-5 pt-0 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between mt-auto">
+              <div className="p-5 pt-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2 mt-auto">
                 <div>
                   <span className="text-xs text-slate-400 block font-medium">Direct Price</span>
                   <span className="text-xl font-black text-slate-900 dark:text-white">
@@ -347,13 +442,33 @@ const Marketplace: React.FC = () => {
                   </span>
                 </div>
 
-                <button
-                  onClick={() => addToCart(product)}
-                  className="flex items-center space-x-2 bg-amber-600 hover:bg-amber-700 text-white font-bold px-4 py-2.5 rounded-2xl shadow-md transition"
-                >
-                  <ShoppingBag className="w-4 h-4" />
-                  <span className="text-sm">Add to Cart</span>
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label={`Send bulk/custom enquiry to ${product.artisanName}`}
+                    onClick={() => setEnquiryProduct(product)}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-amber-500 hover:text-amber-600 transition"
+                    title="Enquire / Custom Bulk Order"
+                  >
+                    <MessageSquare className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Report ${product.title}`}
+                    onClick={() => setReportProduct(product)}
+                    className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-500 transition"
+                    title="Report misleading listing"
+                  >
+                    <Flag className="w-4 h-4" />
+                  </button>
+                  <button
+                    onClick={() => addToCart(product)}
+                    className="flex items-center space-x-1.5 bg-amber-600 hover:bg-amber-700 text-white font-bold px-3.5 py-2.5 rounded-2xl shadow-md transition"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    <span className="text-xs sm:text-sm">Add</span>
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -593,6 +708,26 @@ const Marketplace: React.FC = () => {
               </button>
             </div>
           </div>
+        )}
+
+        {enquiryProduct && (
+          <EnquiryModal
+            isOpen={Boolean(enquiryProduct)}
+            onClose={() => setEnquiryProduct(null)}
+            targetType="product"
+            targetId={enquiryProduct.id}
+            targetName={`${enquiryProduct.title} (${enquiryProduct.artisanName})`}
+          />
+        )}
+
+        {reportProduct && (
+          <ReportModal
+            isOpen={Boolean(reportProduct)}
+            onClose={() => setReportProduct(null)}
+            targetType="product"
+            targetId={reportProduct.id}
+            targetName={reportProduct.title}
+          />
         )}
 
       </div>

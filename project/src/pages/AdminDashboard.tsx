@@ -139,7 +139,10 @@ const AdminDashboard: React.FC = () => {
   const [events, setEvents] = useState<Event[]>([]);
   const [destinations, setDestinations] = useState<any[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'users' | 'bookings' | 'payments' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'impact' | 'users' | 'bookings' | 'payments' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'settings'>('overview');
+  const [impactSummary, setImpactSummary] = useState<any>(null);
+  const [fraudReports, setFraudReports] = useState<any[]>([]);
+  const [marketplaceProductsAdmin, setMarketplaceProductsAdmin] = useState<any[]>([]);
   const [adminPayments, setAdminPayments] = useState<PaymentRecord[]>([]);
   const [paymentCategoryFilter, setPaymentCategoryFilter] = useState<string>('all');
   const [paymentSearch, setPaymentSearch] = useState<string>('');
@@ -178,16 +181,23 @@ const AdminDashboard: React.FC = () => {
     };
 
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`${API_BASE_URL}/vendors/listings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify(created)
       });
       if (res.ok) {
         const d = await res.json();
         if (d?.listing?.id) {
           created.id = d.listing.id;
-          await fetch(`${API_BASE_URL}/admin/vendors/listings/${created.id}/approve`, { method: 'PUT' });
+          await fetch(`${API_BASE_URL}/admin/vendors/listings/${created.id}/approve`, {
+            method: 'PUT',
+            headers: token ? { Authorization: `Bearer ${token}` } : {}
+          });
         }
       }
     } catch {}
@@ -251,7 +261,12 @@ const AdminDashboard: React.FC = () => {
 
   const approveVendorListing = async (id: string) => {
     try {
-      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/approve`, { method: 'PUT' });
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/approve`, {
+        method: 'PUT',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
+      if (!res.ok) throw new Error('Approval failed');
     } catch {}
     const updated = vendorListings.map((v) => v.id === id ? { ...v, status: 'Active' } : v);
     setVendorListings(updated);
@@ -262,7 +277,11 @@ const AdminDashboard: React.FC = () => {
 
   const rejectVendorListing = async (id: string) => {
     try {
-      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/reject`, { method: 'PUT' });
+      const token = localStorage.getItem('token');
+      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/reject`, {
+        method: 'PUT',
+        headers: token ? { Authorization: `Bearer ${token}` } : {}
+      });
     } catch {}
     const updated = vendorListings.filter((v) => v.id !== id);
     setVendorListings(updated);
@@ -375,7 +394,7 @@ const AdminDashboard: React.FC = () => {
       const guidesRes = await fetch(`${API_BASE_URL}/admin/guides`, { headers });
       if (guidesRes.ok) setGuides(await guidesRes.json());
 
-      const rentalsRes = await fetch(`${API_BASE_URL}/admin/rental-bookings`);
+      const rentalsRes = await fetch(`${API_BASE_URL}/admin/rental-bookings`, { headers });
       if (rentalsRes.ok) setRentalBookings(await rentalsRes.json());
 
       const vehiclesRes = await fetch(`${API_BASE_URL}/rentals/vehicles?includeAll=true`);
@@ -396,6 +415,15 @@ const AdminDashboard: React.FC = () => {
       const paymentsRes = await fetch(`${API_BASE_URL}/admin/payments`, { headers });
       if (paymentsRes.ok) setAdminPayments(await paymentsRes.json());
 
+      const [impactRes, fraudRes, prodRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/admin/impact-summary`, { headers }),
+        fetch(`${API_BASE_URL}/admin/fraud-reports`, { headers }),
+        fetch(`${API_BASE_URL}/marketplace/products?includeAll=true`, { headers })
+      ]);
+      if (impactRes.ok) setImpactSummary(await impactRes.json());
+      if (fraudRes.ok) setFraudReports(await fraudRes.json());
+      if (prodRes.ok) setMarketplaceProductsAdmin(await prodRes.json());
+
     } catch (error) {
       console.error('Error loading data:', error);
     }
@@ -403,9 +431,13 @@ const AdminDashboard: React.FC = () => {
 
   const handleUpdateRentalStatus = async (bookingId: string, status: string) => {
     try {
+      const token = localStorage.getItem('token');
       await fetch(`${API_BASE_URL}/admin/rental-bookings/${bookingId}/status`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({ status })
       });
       toast.success(`Booking ${bookingId} status updated to: ${status}`);
@@ -495,6 +527,7 @@ const AdminDashboard: React.FC = () => {
 
   const menuItems = [
     { id: 'overview' as const, icon: Clock, label: 'Overview' },
+    { id: 'impact' as const, icon: TrendingUp, label: 'Local Impact & Trust' },
     { id: 'users' as const, icon: Users, label: 'User Directory' },
     { id: 'bookings' as const, icon: Calendar, label: 'Bookings & Orders' },
     { id: 'payments' as const, icon: CreditCard, label: 'Payments & Receipts' },
@@ -1727,6 +1760,158 @@ const AdminDashboard: React.FC = () => {
                 transition={{ duration: 0.3 }}
               >
                 <EventsTab events={events} onUpdate={loadDashboardData} token={localStorage.getItem('token')} />
+              </motion.div>
+            )}
+
+            {activeTab === 'impact' && (
+              <motion.div
+                key="impact"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.3 }}
+                className="space-y-6"
+              >
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/60 dark:border-slate-800 p-6 space-y-5">
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900 dark:text-white">Measured Local Economic Impact &amp; Inclusion</h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      Strict empirical counts separating profile views, direct enquiries, confirmed bookings, and gateway-verified transactions. Never includes estimated off-platform cash revenue.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    {[
+                      { label: 'Participating Businesses', val: impactSummary?.participatingBusinesses ?? 0, sub: `${impactSummary?.verifiedBusinesses ?? 0} verified` },
+                      { label: 'Rural / Hinterland Hosts', val: impactSummary?.ruralBusinesses ?? 0, sub: 'Outside coastal belt' },
+                      { label: 'Women-Led / SHG', val: impactSummary?.womenLedBusinesses ?? 0, sub: 'Businesses & crafts' },
+                      { label: 'Direct Enquiries', val: impactSummary?.enquiriesTotal ?? 0, sub: `${impactSummary?.enquiriesConfirmed ?? 0} confirmed` },
+                      { label: 'Profile Views Tracked', val: impactSummary?.profileViews ?? 0, sub: `${impactSummary?.contactClicks ?? 0} contact clicks` },
+                      { label: 'Gateway Verified INR', val: `₹${Number(impactSummary?.verifiedGatewayInrTotal ?? 0).toLocaleString('en-IN')}`, sub: `${impactSummary?.verifiedGatewayTransactions ?? 0} paid orders` },
+                      { label: 'Marketplace Products', val: impactSummary?.activeMarketplaceProducts ?? 0, sub: `${impactSummary?.pendingMarketplaceProducts ?? 0} pending` },
+                      { label: 'Open Safety/Fraud Reports', val: impactSummary?.openFraudReports ?? 0, sub: 'Moderation queue' }
+                    ].map((card) => (
+                      <div key={card.label} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/60 dark:border-slate-700">
+                        <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">{card.label}</p>
+                        <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{card.val}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">{card.sub}</p>
+                      </div>
+                    ))}
+                  </div>
+                  {Array.isArray(impactSummary?.talukaBreakdown) && impactSummary.talukaBreakdown.length > 0 && (
+                    <div>
+                      <h4 className="text-xs font-bold uppercase text-slate-500 mb-2">Taluka Participation Distribution</h4>
+                      <div className="flex flex-wrap gap-2">
+                        {impactSummary.talukaBreakdown.map((tb: any) => (
+                          <span key={tb.taluka} className="px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 text-xs font-bold">
+                            {tb.taluka}: {tb.count}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Artisan Marketplace Product Approvals */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/60 dark:border-slate-800 p-6 space-y-4">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-slate-900 dark:text-white">
+                    Artisan &amp; SHG Marketplace Product Approvals ({marketplaceProductsAdmin.length})
+                  </h3>
+                  <div className="space-y-3">
+                    {marketplaceProductsAdmin.map((prod) => (
+                      <div key={prod.id} className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700">
+                        <div>
+                          <span className="text-[11px] font-bold text-amber-600">{prod.category} • {prod.taluka} {prod.women_led ? '• Women-Led' : ''}</span>
+                          <h4 className="font-bold text-sm text-slate-900 dark:text-white">{prod.title} — ₹{Number(prod.price).toLocaleString('en-IN')}</h4>
+                          <p className="text-xs text-slate-500">Artisan: {prod.artisan_name} • Status: <strong>{prod.status}</strong></p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          {prod.status !== 'Active' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const token = localStorage.getItem('token');
+                                const r = await fetch(`${API_BASE_URL}/marketplace/products/${prod.id}/status`, {
+                                  method: 'PUT',
+                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                  body: JSON.stringify({ status: 'Active' })
+                                });
+                                if (r.ok) { toast.success('Product approved live!'); loadDashboardData(); }
+                              }}
+                              className="px-3 py-1.5 bg-emerald-600 text-white rounded-xl text-xs font-bold"
+                            >
+                              Approve
+                            </button>
+                          )}
+                          {prod.status !== 'Rejected' && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const token = localStorage.getItem('token');
+                                const r = await fetch(`${API_BASE_URL}/marketplace/products/${prod.id}/status`, {
+                                  method: 'PUT',
+                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                  body: JSON.stringify({ status: 'Rejected' })
+                                });
+                                if (r.ok) { toast.error('Product rejected'); loadDashboardData(); }
+                              }}
+                              className="px-3 py-1.5 bg-rose-600 text-white rounded-xl text-xs font-bold"
+                            >
+                              Reject
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Fraud & Misleading Listing Reports */}
+                <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/60 dark:border-slate-800 p-6 space-y-4">
+                  <h3 className="text-sm font-extrabold uppercase tracking-wider text-rose-600 dark:text-rose-400">
+                    Tourist Fraud &amp; Listing Accuracy Reports ({fraudReports.length})
+                  </h3>
+                  {fraudReports.length === 0 ? (
+                    <p className="text-xs text-slate-500">No misleading listing or safety reports submitted.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {fraudReports.map((rep) => (
+                        <div key={rep.id} className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <span className="text-xs font-bold text-rose-600">{rep.reason}</span>
+                              <h4 className="font-bold text-sm text-slate-900 dark:text-white">{rep.target_name || rep.target_id} ({rep.target_type})</h4>
+                              <p className="text-xs text-slate-500">Reported by {rep.reporter_name || 'Guest'} • {new Date(rep.created_at).toLocaleDateString('en-IN')}</p>
+                            </div>
+                            <select
+                              aria-label={`Update fraud report ${rep.id} status`}
+                              value={rep.status}
+                              onChange={async (e) => {
+                                const token = localStorage.getItem('token');
+                                const next = e.target.value;
+                                const r = await fetch(`${API_BASE_URL}/admin/fraud-reports/${rep.id}`, {
+                                  method: 'PUT',
+                                  headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                                  body: JSON.stringify({ status: next })
+                                });
+                                if (r.ok) {
+                                  setFraudReports((prev) => prev.map((x) => (x.id === rep.id ? { ...x, status: next } : x)));
+                                  toast.success(`Report marked ${next}`);
+                                }
+                              }}
+                              className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                            >
+                              <option value="Open">Open</option>
+                              <option value="Investigating">Investigating</option>
+                              <option value="Resolved">Resolved</option>
+                              <option value="Dismissed">Dismissed</option>
+                            </select>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-300">{rep.details}</p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </motion.div>
             )}
 

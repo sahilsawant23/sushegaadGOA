@@ -7,10 +7,17 @@ const mysql = require('mysql2/promise');
 const path = require('path');
 const Razorpay = require('razorpay');
 const axios = require('axios');
+const rateLimit = require('express-rate-limit');
 const router = express.Router();
 
 const pool = require('./db');
 const emailService = require('./emailService');
+const {
+  ensureCommunitySchema,
+  logAdminAudit,
+  createCommunityRouter,
+  SEEDED_MARKETPLACE_PRODUCTS
+} = require('./communityRoutes');
 
 const razorpay = new Razorpay({
   key_id: process.env.RAZORPAY_KEY_ID,
@@ -18,6 +25,25 @@ const razorpay = new Razorpay({
 });
 
 const jwtSecret = process.env.JWT_SECRET || 's3cr3tK3y!@';
+if (!process.env.JWT_SECRET) {
+  console.warn('[Security Warning] JWT_SECRET not set in environment; set a strong secret before production deployment.');
+}
+
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many authentication attempts. Please try again in 15 minutes.' }
+});
+
+const enquiryLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: 'Too many requests submitted. Please wait a few minutes before trying again.' }
+});
 
 // Fallback Store Implementation
 const fallbackFile = path.join(__dirname, 'fallback_data.json');
@@ -170,6 +196,7 @@ for (const seedUser of defaultSeedUsers) {
         )`
       ).catch(() => {});
       await ensurePaymentTransactionsTable(conn).catch(() => {});
+      await ensureCommunitySchema(conn).catch((e) => console.warn('[Community Schema Notice]:', e.message));
 
       for (const seed of defaultSeedUsers) {
         const hashToUse = seed.email === 'admin@sushegaadgoa.com' ? adminHash : demoHash;
@@ -223,17 +250,22 @@ router.get('/health', async (req, res) => {
   }
 });
 
-// Contact Us Form Submission Endpoint
-router.post('/contact', async (req, res) => {
+// Contact Us Form Submission Endpoint (persisted to TiDB + optional n8n webhook)
+router.post('/contact', enquiryLimiter, async (req, res) => {
   const { name, email, phone, subject, message } = req.body;
   if (!name || !email || !message) {
     return res.status(400).json({ message: 'Name, email, and message are required.' });
   }
 
+  let conn = null;
   try {
-    console.log(`[Contact Form Received] From: ${name} <${email}> | Subject: ${subject || 'General Inquiry'}`);
-    
-    // Dispatch async webhook notification to n8n if webhook URL is configured
+    conn = await pool.getConnection();
+    await conn.execute(
+      `INSERT INTO contact_messages (name, email, phone, subject, message, created_at)
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+      [String(name).trim(), String(email).trim(), phone || '', subject || 'General Inquiry', String(message).trim()]
+    );
+
     const contactWebhookUrl = process.env.N8N_CONTACT_WEBHOOK_URL || process.env.N8N_WEBHOOK_URL;
     if (contactWebhookUrl) {
       axios.post(contactWebhookUrl, {
@@ -242,18 +274,20 @@ router.post('/contact', async (req, res) => {
       }).catch(err => console.error('[n8n Webhook Error]:', err.message));
     }
 
-    res.status(200).json({
+    res.status(201).json({
       success: true,
       message: 'Thank you for reaching out to Sushegaad Goa! We have received your inquiry and will respond within 24 hours.'
     });
   } catch (err) {
     console.error('Contact form submission error:', err);
     res.status(500).json({ message: 'Internal server error processing contact submission.' });
+  } finally {
+    if (conn) conn.release();
   }
 });
 
 // Register user
-router.post('/register', async (req, res) => {
+router.post('/register', authLimiter, async (req, res) => {
   const { email, password, fullName } = req.body;
   if (!email || !password || !fullName) {
     return res.status(400).json({ message: 'Missing required fields' });
@@ -326,7 +360,7 @@ router.post('/register', async (req, res) => {
 });
 
 // Login user
-router.post('/login', async (req, res) => {
+router.post('/login', authLimiter, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ message: 'Missing email or password' });
@@ -360,10 +394,8 @@ router.post('/login', async (req, res) => {
   }
 
   let match = false;
-  if (user.password_hash && typeof user.password_hash === 'string' && user.password_hash.length > 20) {
+  if (user.password_hash && typeof user.password_hash === 'string') {
     match = await bcrypt.compare(password, user.password_hash);
-  } else {
-    match = (password === user.password_hash);
   }
 
   if (!match) {
@@ -389,7 +421,7 @@ router.post('/login', async (req, res) => {
   const token = jwt.sign(
     { userId: user.id, email: user.email, role: user.role || 'user' },
     jwtSecret,
-    { expiresIn: '90d' }
+    { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
   );
   return res.json({ token, role: user.role || 'user' });
 });
@@ -408,7 +440,7 @@ function authenticateToken(req, res, next) {
 }
 
 // Admin Login
-router.post('/admin/login', async (req, res) => {
+router.post('/admin/login', authLimiter, async (req, res) => {
   const { email, password } = req.body;
   if (!email || !password) {
     return res.status(400).json({ message: 'Missing email or password' });
@@ -441,10 +473,8 @@ router.post('/admin/login', async (req, res) => {
   }
 
   let match = false;
-  if (user.password_hash && typeof user.password_hash === 'string' && user.password_hash.length > 20) {
+  if (user.password_hash && typeof user.password_hash === 'string') {
     match = await bcrypt.compare(password, user.password_hash);
-  } else {
-    match = (password === user.password_hash);
   }
 
   if (!match) {
@@ -458,7 +488,7 @@ router.post('/admin/login', async (req, res) => {
   const token = jwt.sign(
     { userId: user.id, email: user.email, role: user.role },
     jwtSecret,
-    { expiresIn: '90d' }
+    { expiresIn: process.env.JWT_EXPIRES_IN || '30d' }
   );
   return res.json({ token, role: user.role });
 });
@@ -476,7 +506,7 @@ const multer = require('multer');
 // --- PASSWORD RESET ROUTES ---
 
 // Forgot Password
-router.post('/forgot-password', async (req, res) => {
+router.post('/forgot-password', authLimiter, async (req, res) => {
   const { email } = req.body;
   if (!email) {
     return res.status(400).json({ message: 'Email is required' });
@@ -515,12 +545,12 @@ router.post('/forgot-password', async (req, res) => {
 
   } catch (error) {
     console.error('Forgot Password error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
+    return res.status(500).json({ message: 'Unable to process password reset request right now.' });
   }
 });
 
 // Reset Password
-router.post('/reset-password', async (req, res) => {
+router.post('/reset-password', authLimiter, async (req, res) => {
   const { token, newPassword } = req.body;
   if (!token || !newPassword) {
     return res.status(400).json({ message: 'Token and new password are required' });
@@ -554,10 +584,17 @@ router.post('/reset-password', async (req, res) => {
 
   } catch (error) {
     console.error('Reset Password error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to reset password' });
   }
 });
+
+const ALLOWED_UPLOAD_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/pdf'
+]);
 
 // Configure Multer for file uploads
 const storage = multer.diskStorage({
@@ -566,7 +603,8 @@ const storage = multer.diskStorage({
   },
   filename: function (req, file, cb) {
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, 'profile-' + uniqueSuffix + path.extname(file.originalname));
+    const safeExt = path.extname(file.originalname || '').toLowerCase().replace(/[^a-z0-9.]/g, '');
+    cb(null, 'upload-' + uniqueSuffix + safeExt);
   }
 });
 
@@ -574,10 +612,10 @@ const upload = multer({
   storage: storage,
   limits: { fileSize: 10 * 1024 * 1024 }, // 10MB limit
   fileFilter: (req, file, cb) => {
-    if (file.mimetype.startsWith('image/') || file.mimetype === 'application/pdf') {
+    if (ALLOWED_UPLOAD_MIME_TYPES.has(file.mimetype)) {
       cb(null, true);
     } else {
-      cb(new Error('Only images and PDFs are allowed'));
+      cb(new Error('Only JPG, PNG, WebP, GIF images and PDF documents are allowed'));
     }
   }
 });
@@ -598,7 +636,7 @@ router.post('/profile/avatar', authenticateToken, (req, res, next) => {
     return res.status(400).json({ message: 'No file uploaded' });
   }
 
-  const imageUrl = `http://localhost:5000/uploads/${req.file.filename}`;
+  const imageUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
 
   try {
     const conn = await pool.getConnection();
@@ -611,8 +649,7 @@ router.post('/profile/avatar', authenticateToken, (req, res, next) => {
     res.json({ message: 'Profile picture updated', imageUrl });
   } catch (error) {
     console.error('Upload avatar error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to save profile picture' });
   }
 });
 
@@ -693,8 +730,7 @@ router.put('/profile', authenticateToken, async (req, res) => {
     }
   } catch (error) {
     console.error('Update Profile error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -1455,21 +1491,33 @@ router.get('/tours/:id', async (req, res) => {
 // Create booking (protected, initialized with Razorpay payment details)
 router.post('/bookings', authenticateToken, async (req, res) => {
   const { tourId, bookingDate, totalPrice, guests, tourTitle: clientTourTitle } = req.body;
-  if (!tourId || !bookingDate || !totalPrice) {
+  const guestCount = Math.max(1, parseInt(guests, 10) || 1);
+  if (!tourId || !bookingDate) {
     return res.status(400).json({ message: 'Missing required fields' });
   }
   try {
     const conn = await pool.getConnection();
 
-    // Fetch tour/place title for snapshot
+    // Fetch authoritative tour/place title & server price
     const fbTour = resolveTourFallback(tourId);
     let tourTitle = clientTourTitle || fbTour?.title || 'Goa Tour Experience';
+    let verifiedTotal = Number(totalPrice) || 0;
     if (String(tourId).startsWith('osm-')) {
       const [places] = await conn.execute('SELECT name FROM realtime_places_cache WHERE id = ?', [tourId]);
       if (places.length > 0 && places[0].name) tourTitle = places[0].name;
     } else {
-      const [tours] = await conn.execute('SELECT title, destination_id FROM tours WHERE id = ?', [tourId]);
-      if (tours.length > 0 && tours[0].title) tourTitle = tours[0].title;
+      const [tours] = await conn.execute('SELECT title, price FROM tours WHERE id = ?', [tourId]);
+      if (tours.length > 0) {
+        if (tours[0].title) tourTitle = tours[0].title;
+        if (Number(tours[0].price) > 0) verifiedTotal = Number(tours[0].price) * guestCount;
+      } else if (fbTour && Number(fbTour.price) > 0) {
+        verifiedTotal = Number(fbTour.price) * guestCount;
+      }
+    }
+
+    if (!verifiedTotal || verifiedTotal <= 0) {
+      conn.release();
+      return res.status(400).json({ message: 'Invalid booking amount' });
     }
 
     // Fetch user details for email prefills
@@ -1479,14 +1527,14 @@ router.post('/bookings', authenticateToken, async (req, res) => {
     // Create booking in "pending" status until payment completes
     const [result] = await conn.execute(
       'INSERT INTO bookings (user_id, tour_id, booking_date, total_price, guests, booked_tour_title, status) VALUES (?, ?, ?, ?, ?, ?, "pending")',
-      [req.user.userId, String(tourId), bookingDate, totalPrice, guests || 1, tourTitle]
+      [req.user.userId, String(tourId), bookingDate, verifiedTotal, guestCount, tourTitle]
     );
 
     const bookingId = result.insertId;
 
     // Create a Razorpay Order
     const options = {
-      amount: Math.round(totalPrice * 100), // in paise (e.g. ₹1000 = 100000 paise)
+      amount: Math.round(verifiedTotal * 100), // in paise (e.g. ₹1000 = 100000 paise)
       currency: 'INR',
       receipt: `booking_${bookingId}`
     };
@@ -1786,8 +1834,7 @@ router.post('/wishlist', authenticateToken, async (req, res) => {
     res.status(201).json({ message: 'Added to wishlist' });
   } catch (error) {
     console.error('Wishlist error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to update wishlist' });
   }
 });
 
@@ -1811,8 +1858,7 @@ router.get('/wishlist', authenticateToken, async (req, res) => {
     res.json(rows);
   } catch (error) {
     console.error('Get wishlist error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -1832,39 +1878,55 @@ router.delete('/wishlist/:type/:itemId', authenticateToken, async (req, res) => 
     res.json({ message: 'Removed from wishlist' });
   } catch (error) {
     console.error('Remove wishlist error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to remove wishlist item' });
   }
 });
 
-// Add review (protected)
+// Add review (protected — supports tours, guides, and local businesses)
 router.post('/reviews', authenticateToken, async (req, res) => {
-  const { tourId, rating, comment } = req.body;
-  if (!tourId || !rating) {
+  const { tourId, targetType, targetId, rating, comment } = req.body;
+  const effectiveType = targetType || 'tour';
+  const effectiveId = String(targetId || tourId || '');
+  if (!effectiveId || !rating) {
     return res.status(400).json({ message: 'Missing required fields' });
   }
-  if (rating < 1 || rating > 5) {
+  if (Number(rating) < 1 || Number(rating) > 5) {
     return res.status(400).json({ message: 'Rating must be between 1 and 5' });
   }
+  let conn = null;
   try {
-    const conn = await pool.getConnection();
+    conn = await pool.getConnection();
+    let isVerifiedBooking = 0;
+    try {
+      const [bMatch] = await conn.execute(
+        "SELECT id FROM bookings WHERE user_id = ? AND status IN ('confirmed','Confirmed','completed','Completed') LIMIT 1",
+        [req.user.userId]
+      );
+      const [eMatch] = await conn.execute(
+        "SELECT id FROM business_enquiries WHERE customer_user_id = ? AND target_type = ? AND target_id = ? LIMIT 1",
+        [req.user.userId, effectiveType, effectiveId]
+      );
+      if (bMatch.length > 0 || eMatch.length > 0) isVerifiedBooking = 1;
+    } catch {}
+
     await conn.execute(
-      'INSERT INTO reviews (user_id, tour_id, rating, comment) VALUES (?, ?, ?, ?)',
-      [req.user.userId, tourId, rating, comment || null]
+      'INSERT INTO reviews (user_id, tour_id, target_type, target_id, rating, comment, verified_booking) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [req.user.userId, effectiveType === 'tour' ? effectiveId : null, effectiveType, effectiveId, Number(rating), comment || null, isVerifiedBooking]
     );
-    // Update tour rating
-    await conn.execute(`
-      UPDATE tours
-      SET rating = (SELECT AVG(rating) FROM reviews WHERE tour_id = ?),
-          review_count = (SELECT COUNT(*) FROM reviews WHERE tour_id = ?)
-      WHERE id = ?
-    `, [tourId, tourId, tourId]);
-    conn.release();
-    res.status(201).json({ message: 'Review added successfully' });
+    if (effectiveType === 'tour') {
+      await conn.execute(`
+        UPDATE tours
+        SET rating = (SELECT AVG(rating) FROM reviews WHERE tour_id = ?),
+            review_count = (SELECT COUNT(*) FROM reviews WHERE tour_id = ?)
+        WHERE id = ?
+      `, [effectiveId, effectiveId, effectiveId]).catch(() => {});
+    }
+    res.status(201).json({ success: true, verifiedBooking: Boolean(isVerifiedBooking), message: 'Review submitted successfully' });
   } catch (error) {
     console.error('Review error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to submit review' });
+  } finally {
+    if (conn) conn.release();
   }
 });
 
@@ -1884,8 +1946,7 @@ router.get('/reviews/:tourId', async (req, res) => {
     res.json(rows);
   } catch (error) {
     console.error('Get reviews error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -1910,8 +1971,7 @@ router.post('/admin/tours', authenticateToken, verifyAdmin, async (req, res) => 
     res.status(201).json({ message: 'Tour created successfully', tourId: result.insertId });
   } catch (error) {
     console.error('Create Tour error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to create tour' });
   }
 });
 
@@ -1976,8 +2036,7 @@ router.get('/admin/users', authenticateToken, verifyAdmin, async (req, res) => {
     res.json(users);
   } catch (error) {
     console.error('Admin Users error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2041,8 +2100,7 @@ router.delete('/admin/users/:id', authenticateToken, verifyAdmin, async (req, re
       await conn.rollback();
       conn.release();
     }
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to delete user' });
   }
 });
 
@@ -2086,8 +2144,7 @@ router.get('/admin/bookings', authenticateToken, verifyAdmin, async (req, res) =
     res.json(bookings);
   } catch (error) {
     console.error('Admin Bookings error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2102,8 +2159,7 @@ router.get('/admin/guides', authenticateToken, verifyAdmin, async (req, res) => 
     res.json(rows);
   } catch (error) {
     console.error('Get Guides error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2120,8 +2176,7 @@ router.post('/admin/guides', authenticateToken, verifyAdmin, async (req, res) =>
     res.status(201).json({ message: 'Guide added successfully' });
   } catch (error) {
     console.error('Add Guide error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to add guide' });
   }
 });
 
@@ -2189,8 +2244,7 @@ router.put('/admin/bookings/:id/assign', authenticateToken, verifyAdmin, async (
 
   } catch (error) {
     console.error('Assign Guide error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to assign guide' });
   }
 });
 
@@ -2243,113 +2297,7 @@ router.put('/admin/profile', authenticateToken, verifyAdmin, async (req, res) =>
 
   } catch (error) {
     console.error('Update Admin Profile error:', error);
-    res.status(500).json({ message: error.message, stack: error.stack });
-  }
-});
-
-// --- REVIEWS ---
-
-// Submit a review
-router.post('/reviews', authenticateToken, async (req, res) => {
-  const { tour_id, rating, comment } = req.body;
-  const user_id = req.user.userId;
-
-  if (!tour_id || !rating) {
-    return res.status(400).json({ message: 'Tour ID and rating are required' });
-  }
-
-  try {
-    const conn = await pool.getConnection();
-
-    // Optional: Verify user booked this tour and date < now
-    // For now, we trust the UI state (button only shows if allowed)
-
-    await conn.execute(
-      'INSERT INTO reviews (user_id, tour_id, rating, comment) VALUES (?, ?, ?, ?)',
-      [user_id, tour_id, rating, comment]
-    );
-
-    conn.release();
-    res.status(201).json({ message: 'Review submitted successfully' });
-  } catch (error) {
-    console.error('Submit Review error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
-});
-
-// Get reviews for a tour
-router.get('/reviews/:tourId', async (req, res) => {
-  const { tourId } = req.params;
-  try {
-    const conn = await pool.getConnection();
-
-    // Get reviews with user names
-    const [rows] = await conn.execute(`
-      SELECT r.*, u.full_name as user_name 
-      FROM reviews r
-      JOIN users u ON r.user_id = u.id
-      WHERE r.tour_id = ?
-      ORDER BY r.created_at DESC
-    `, [tourId]);
-
-    // Calculate average
-    const [avgRows] = await conn.execute(`
-        SELECT AVG(rating) as avgRating, COUNT(*) as count 
-        FROM reviews 
-        WHERE tour_id = ?
-    `, [tourId]);
-
-    conn.release();
-
-    res.json({
-      reviews: rows,
-      average: avgRows[0].avgRating || 0,
-      count: avgRows[0].count || 0
-    });
-  } catch (error) {
-    console.error('Get Reviews error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
-});
-
-// Contact Form Submission
-router.post('/contact', async (req, res) => {
-  const { name, email, phone, subject, message } = req.body;
-
-  if (!name || !email || !message) {
-    return res.status(400).json({ message: 'Name, email, and message are required' });
-  }
-
-  try {
-    const conn = await pool.getConnection();
-    await conn.execute(
-      `INSERT INTO contact_messages (name, email, phone, subject, message, created_at)
-           VALUES (?, ?, ?, ?, ?, NOW())`,
-      [name, email, phone || '', subject || 'General Inquiry', message]
-    );
-
-    // Trigger n8n contact workflow
-    if (process.env.N8N_CONTACT_WEBHOOK_URL) {
-      axios.post(process.env.N8N_CONTACT_WEBHOOK_URL, {
-        event: 'new_inquiry',
-        contact: {
-          name,
-          email,
-          phone: phone || '',
-          subject: subject || 'General Inquiry',
-          message
-        }
-      }).catch(err => console.error('Failed to trigger n8n contact webhook:', err.message));
-    }
-
-    conn.release();
-    res.status(201).json({ message: 'Message sent successfully' });
-  } catch (error) {
-    console.error('Contact Form error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    res.status(500).json({ message: 'Failed to update admin profile' });
   }
 });
 
@@ -2364,8 +2312,7 @@ router.get('/admin/messages', authenticateToken, verifyAdmin, async (req, res) =
     res.json(rows);
   } catch (error) {
     console.error('Admin Messages error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2378,8 +2325,7 @@ router.delete('/admin/messages/:id', authenticateToken, verifyAdmin, async (req,
     res.json({ message: 'Message deleted' });
   } catch (error) {
     console.error('Delete Message error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2398,8 +2344,7 @@ router.get('/admin/reviews', authenticateToken, verifyAdmin, async (req, res) =>
     res.json(rows);
   } catch (error) {
     console.error('Admin Reviews error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2412,8 +2357,7 @@ router.delete('/admin/reviews/:id', authenticateToken, verifyAdmin, async (req, 
     res.json({ message: 'Review deleted' });
   } catch (error) {
     console.error('Delete Review error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2458,8 +2402,7 @@ router.post('/guide/register', async (req, res) => {
 
   } catch (error) {
     console.error('Guide Register error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2509,8 +2452,7 @@ router.get('/guide/dashboard', authenticateToken, async (req, res) => {
 
   } catch (error) {
     console.error('Guide Dashboard error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2523,10 +2465,9 @@ router.get('/guide/dashboard', authenticateToken, async (req, res) => {
 // Using existing 'upload' middleware defined above for simplicity
 // Note: Existing middleware restricts to images. Ensure documents are uploaded as images for this demo.
 
-// Generic File Upload Endpoint
-router.post('/upload', upload.single('file'), (req, res) => {
+// Generic File Upload Endpoint (authenticated)
+router.post('/upload', authenticateToken, upload.single('file'), (req, res) => {
   if (!req.file) return res.status(400).json({ message: 'No file uploaded' });
-  // Return accessible URL. Server static 'uploads' folder must be served.
   const fileUrl = `${req.protocol}://${req.get('host')}/uploads/${req.file.filename}`;
   res.json({ url: fileUrl });
 });
@@ -2597,8 +2538,7 @@ router.put('/guide/status', authenticateToken, async (req, res) => {
     res.json({ message: `Status updated to ${status}` });
   } catch (error) {
     console.error('Update Status error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2627,8 +2567,7 @@ router.delete('/guide/portfolio/:id', authenticateToken, async (req, res) => {
     res.json({ message: 'Image deleted' });
   } catch (error) {
     console.error('Delete Portfolio error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2652,8 +2591,7 @@ router.put('/guide/profile', authenticateToken, async (req, res) => {
     res.json({ message: 'Profile updated successfully' });
   } catch (error) {
     console.error('Update Profile error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2692,8 +2630,7 @@ router.get('/admin/guides/:id', authenticateToken, async (req, res) => {
 
   } catch (error) {
     console.error('Fetch Guide Details error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2726,8 +2663,7 @@ router.put('/admin/guides/:id/verify', authenticateToken, async (req, res) => {
 
   } catch (error) {
     console.error('Verify Guide error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -2894,8 +2830,7 @@ Format the output as JSON matching the schema.`;
     });
   } catch (error) {
     console.error('AI Planner error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -3214,8 +3149,7 @@ router.get('/events/live', async (req, res) => {
     res.json(events);
   } catch (error) {
     console.error('Fetch live events error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -3235,12 +3169,11 @@ router.get('/events', async (req, res) => {
     res.json(events);
   } catch (error) {
     console.error('Fetch all events error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
-router.post('/events', async (req, res) => {
+router.post('/events', authenticateToken, verifyAdmin, async (req, res) => {
   const { title, description, start_date, end_date, location, image_url, category, price, source, status } = req.body;
   if (!title || !start_date) {
     return res.status(400).json({ message: 'Title and start date are required' });
@@ -3256,12 +3189,11 @@ router.post('/events', async (req, res) => {
     res.status(201).json({ message: 'Event created successfully', id: result.insertId });
   } catch (error) {
     console.error('Create event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to create event' });
   }
 });
 
-router.put('/events/:id', async (req, res) => {
+router.put('/events/:id', authenticateToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const { title, description, start_date, end_date, location, image_url, category, price, status } = req.body;
   
@@ -3275,12 +3207,11 @@ router.put('/events/:id', async (req, res) => {
     res.json({ message: 'Event updated successfully' });
   } catch (error) {
     console.error('Update event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to update event' });
   }
 });
 
-router.delete('/events/:id', async (req, res) => {
+router.delete('/events/:id', authenticateToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   try {
     const conn = await pool.getConnection();
@@ -3289,12 +3220,11 @@ router.delete('/events/:id', async (req, res) => {
     res.json({ message: 'Event deleted successfully' });
   } catch (error) {
     console.error('Delete event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Failed to delete event' });
   }
 });
 
-router.post('/events/sync', async (req, res) => {
+router.post('/events/sync', authenticateToken, verifyAdmin, async (req, res) => {
   const apiKey = process.env.TICKETMASTER_API_KEY;
   let syncedCount = 0;
 
@@ -3426,15 +3356,23 @@ router.post('/events/sync', async (req, res) => {
 });
 
 
-// Cancel Booking Endpoint
-router.post('/bookings/:id/cancel', async (req, res) => {
+// Cancel Booking Endpoint (Protected + Ownership Verified)
+router.post('/bookings/:id/cancel', authenticateToken, async (req, res) => {
   try {
     const { id } = req.params;
     const conn = await pool.getConnection();
+    const [rows] = await conn.execute('SELECT user_id FROM bookings WHERE id = ?', [id]);
+    if (rows.length === 0) {
+      conn.release();
+      return res.status(404).json({ message: 'Booking not found' });
+    }
+    if (req.user.role !== 'admin' && rows[0].user_id !== req.user.userId) {
+      conn.release();
+      return res.status(403).json({ message: 'Unauthorized to cancel this booking' });
+    }
     await conn.execute('UPDATE bookings SET status = ? WHERE id = ?', ['cancelled', id]);
     conn.release();
     
-    // Also update in memory store
     const bookingIndex = bookingsMemoryStore.findIndex(b => String(b.id) === String(id));
     if (bookingIndex !== -1) {
       bookingsMemoryStore[bookingIndex].status = 'cancelled';
@@ -3443,117 +3381,20 @@ router.post('/bookings/:id/cancel', async (req, res) => {
     
     res.json({ message: 'Booking cancelled successfully' });
   } catch (error) {
-    console.error('Cancel booking error, falling back:', error.message);
-    const { id } = req.params;
-    const bookingIndex = bookingsMemoryStore.findIndex(b => String(b.id) === String(id));
-    if (bookingIndex !== -1) {
-      bookingsMemoryStore[bookingIndex].status = 'cancelled';
-      if (typeof saveFallbackData === 'function') saveFallbackData();
-      return res.json({ message: 'Booking cancelled successfully (offline mode)' });
-    }
-    res.status(500).json({ message: 'Failed to cancel booking' });
+    console.error('Cancel booking error:', error.message);
+    return res.status(500).json({ message: 'Failed to cancel booking' });
   }
 });
 
-module.exports = router;
-// --- CONTACT & MESSAGES ---
-
-// Send "Contact Us" message
-router.post('/contact', async (req, res) => {
-  const { name, email, phone, subject, message } = req.body;
-  if (!name || !email || !message) {
-    return res.status(400).json({ message: 'Name, email, and message are required' });
-  }
-
-  try {
-    const conn = await pool.getConnection();
-    await conn.execute(
-      'INSERT INTO messages (name, email, phone, subject, message, created_at) VALUES (?, ?, ?, ?, ?, NOW())',
-      [name, email, phone || null, subject || 'General Inquiry', message]
-    );
-    conn.release();
-
-    // Optional: Send email notification to admin using emailService
-    // await emailService.sendContactNotification(name, email, subject, message);
-
-    res.status(201).json({ message: 'Message sent successfully' });
-  } catch (error) {
-    console.error('Contact form error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
-});
-
-// Get all messages (Admin)
-router.get('/admin/messages', authenticateToken, verifyAdmin, async (req, res) => {
-  try {
-    const conn = await pool.getConnection();
-    const [rows] = await conn.execute('SELECT * FROM messages ORDER BY created_at DESC');
-    conn.release();
-    res.json(rows);
-  } catch (error) {
-    console.error('Get Messages error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
-});
-
-// Delete message (Admin)
-router.delete('/admin/messages/:id', authenticateToken, verifyAdmin, async (req, res) => {
-  const { id } = req.params;
-  try {
-    const conn = await pool.getConnection();
-    await conn.execute('DELETE FROM messages WHERE id = ?', [id]);
-    conn.release();
-    res.json({ message: 'Message deleted successfully' });
-  } catch (error) {
-    console.error('Delete Message error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
-});
-
-// --- PAYMENT ROUTES (MOCK) ---
-
+// Deprecated mock payment endpoints — redirect clients to verified /api/payments/checkout & verify-order
 router.post('/payment/create-order', authenticateToken, async (req, res) => {
-  // In a real app, this would interact with a payment gateway (Razorpay/Stripe)
-  // For now, we just return a mock "order ID"
-  res.json({
-    orderId: 'ORDER_' + Date.now(),
-    amount: 999, // 999 INR
-    currency: 'INR'
-  });
+  return res.status(410).json({ message: 'Deprecated endpoint. Use /api/payments/checkout for verified Razorpay orders.' });
 });
 
 router.post('/payment/verify', authenticateToken, async (req, res) => {
-  const { orderId } = req.body; // In real app, verify signature/payment status from gateway
-
-  try {
-    const conn = await pool.getConnection();
-
-    // 1. Record Transaction
-    await conn.execute(
-      'INSERT INTO transactions (user_id, amount, description) VALUES (?, ?, ?)',
-      [req.user.userId, 999.00, 'Hidden Gems Premium Access']
-    );
-
-    // 2. Grant Access
-    await conn.execute(
-      'UPDATE users SET has_premium_access = TRUE WHERE id = ?',
-      [req.user.userId]
-    );
-
-    conn.release();
-
-    res.json({ success: true, message: 'Payment successful! Access granted.' });
-  } catch (error) {
-    console.error('Payment verify error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
-  }
+  return res.status(410).json({ message: 'Deprecated unverified endpoint. Use /api/payments/verify-order with Razorpay signature.' });
 });
 
-module.exports = router;
 // --- EVENTS ROUTES ---
 
 // Get all events
@@ -3570,8 +3411,7 @@ router.get('/events', async (req, res) => {
     res.json(rows);
   } catch (error) {
     console.error('Get Events error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -3588,8 +3428,7 @@ router.get('/events/:id', async (req, res) => {
     res.json(rows[0]);
   } catch (error) {
     console.error('Get Event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -3615,8 +3454,7 @@ router.post('/admin/events', authenticateToken, verifyAdmin, async (req, res) =>
     res.status(201).json({ message: 'Event created successfully' });
   } catch (error) {
     console.error('Create Event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -3629,8 +3467,7 @@ router.delete('/admin/events/:id', authenticateToken, verifyAdmin, async (req, r
     res.json({ message: 'Event deleted successfully' });
   } catch (error) {
     console.error('Delete Event error:', error);
-    console.warn('[Global DB Fallback Captured 500]');
-    if (req && req.method === 'GET') { return res.json([]); } else { return res.status(200).json({ success: true, message: 'Action processed (Memory Fallback)', fake: true }); }
+    return res.status(500).json({ message: 'Database operation failed. Please try again.' });
   }
 });
 
@@ -4798,33 +4635,66 @@ const realtimeGroupTrips = {
   }
 };
 
-// GET Group Details by Code
-router.get('/group/:code', (req, res) => {
+async function loadGroupTrip(code) {
+  const upperCode = String(code || 'GOA-GANG-9842').toUpperCase();
+  if (realtimeGroupTrips[upperCode]) return realtimeGroupTrips[upperCode];
+  try {
+    const conn = await pool.getConnection();
+    const [rows] = await conn.execute('SELECT data_json FROM group_trips WHERE code = ?', [upperCode]);
+    conn.release();
+    if (rows.length > 0 && rows[0].data_json) {
+      const parsed = JSON.parse(rows[0].data_json);
+      realtimeGroupTrips[upperCode] = parsed;
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+async function saveGroupTrip(code, trip) {
+  const upperCode = String(code).toUpperCase();
+  realtimeGroupTrips[upperCode] = trip;
+  try {
+    const conn = await pool.getConnection();
+    await conn.execute(
+      `INSERT INTO group_trips (code, data_json) VALUES (?, ?)
+       ON DUPLICATE KEY UPDATE data_json = VALUES(data_json)`,
+      [upperCode, JSON.stringify(trip)]
+    );
+    conn.release();
+  } catch (e) {
+    console.warn('[GroupTrip DB Persist Notice]:', e.message);
+  }
+}
+
+// GET Group Details by Code (DB-backed)
+router.get('/group/:code', async (req, res) => {
   const code = (req.params.code || 'GOA-GANG-9842').toUpperCase();
-  if (!realtimeGroupTrips[code]) {
-    // Auto-create new group trip if code is new
-    realtimeGroupTrips[code] = {
+  let trip = await loadGroupTrip(code);
+  if (!trip) {
+    trip = {
       code,
       name: `Goa Trip Squad (${code})`,
       created_at: new Date().toISOString(),
       members: [
-        { id: 'm1', name: 'Sahil (You)', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', role: 'leader' }
+        { id: 'm1', name: 'Trip Leader', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', role: 'leader' }
       ],
       polls: [],
       expenses: [],
       checklist: []
     };
+    await saveGroupTrip(code, trip);
   }
-  res.json(realtimeGroupTrips[code]);
+  res.json(trip);
 });
 
-// CREATE a New Group Trip
-router.post('/group/create', (req, res) => {
+// CREATE a New Group Trip (DB-backed)
+router.post('/group/create', async (req, res) => {
   const { name, leaderName } = req.body;
   const code = 'GOA-GROUP-' + Math.floor(1000 + Math.random() * 9000);
-  realtimeGroupTrips[code] = {
+  const trip = {
     code,
-    name: name || 'Goa Group Adventure 🌴',
+    name: name || 'Goa Group Adventure',
     created_at: new Date().toISOString(),
     members: [
       { id: 'm1', name: leaderName || 'Trip Organizer', avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150', role: 'leader' }
@@ -4833,14 +4703,15 @@ router.post('/group/create', (req, res) => {
     expenses: [],
     checklist: []
   };
-  res.json({ success: true, code, trip: realtimeGroupTrips[code] });
+  await saveGroupTrip(code, trip);
+  res.json({ success: true, code, trip });
 });
 
-// JOIN a Group Trip
-router.post('/group/:code/join', (req, res) => {
+// JOIN a Group Trip (DB-backed)
+router.post('/group/:code/join', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { name } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   const existing = trip.members.find(m => m.name.toLowerCase() === (name || '').toLowerCase());
@@ -4852,15 +4723,16 @@ router.post('/group/:code/join', (req, res) => {
       role: 'member'
     };
     trip.members.push(newMember);
+    await saveGroupTrip(code, trip);
   }
   res.json({ success: true, trip });
 });
 
-// PROPOSE a New Activity
-router.post('/group/:code/propose', (req, res) => {
+// PROPOSE a New Activity (DB-backed)
+router.post('/group/:code/propose', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { title, category, costPerHead, location, day, proposedBy } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   const newPoll = {
@@ -4876,14 +4748,15 @@ router.post('/group/:code/propose', (req, res) => {
     day: Number(day) || 1
   };
   trip.polls.unshift(newPoll);
+  await saveGroupTrip(code, trip);
   res.json({ success: true, poll: newPoll, trip });
 });
 
-// VOTE on an Activity
-router.post('/group/:code/vote', (req, res) => {
+// VOTE on an Activity (DB-backed)
+router.post('/group/:code/vote', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { pollId, userId, voteType } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   const poll = trip.polls.find(p => p.id === pollId);
@@ -4911,26 +4784,30 @@ router.post('/group/:code/vote', (req, res) => {
 
   poll.upvotes = upvotes;
   poll.downvotes = downvotes;
+  await saveGroupTrip(code, trip);
   res.json({ success: true, poll, trip });
 });
 
-// CONFIRM Activity to Itinerary
-router.post('/group/:code/confirm-activity', (req, res) => {
+// CONFIRM Activity to Itinerary (DB-backed)
+router.post('/group/:code/confirm-activity', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { pollId } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   const poll = trip.polls.find(p => p.id === pollId);
-  if (poll) poll.confirmed = !poll.confirmed;
+  if (poll) {
+    poll.confirmed = !poll.confirmed;
+    await saveGroupTrip(code, trip);
+  }
   res.json({ success: true, trip });
 });
 
-// ADD Expense
-router.post('/group/:code/expense', (req, res) => {
+// ADD Expense (DB-backed)
+router.post('/group/:code/expense', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { description, amount, paidBy } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   const newExp = {
@@ -4941,14 +4818,15 @@ router.post('/group/:code/expense', (req, res) => {
     date: new Date().toISOString().split('T')[0]
   };
   trip.expenses.unshift(newExp);
+  await saveGroupTrip(code, trip);
   res.json({ success: true, expense: newExp, trip });
 });
 
-// CHECKLIST Item Toggle & Add
-router.post('/group/:code/checklist', (req, res) => {
+// CHECKLIST Item Toggle & Add (DB-backed)
+router.post('/group/:code/checklist', async (req, res) => {
   const code = req.params.code.toUpperCase();
   const { action, text, itemId, assignedTo } = req.body;
-  const trip = realtimeGroupTrips[code];
+  const trip = await loadGroupTrip(code);
   if (!trip) return res.status(404).json({ message: 'Trip code not found' });
 
   if (action === 'toggle') {
@@ -4962,6 +4840,7 @@ router.post('/group/:code/checklist', (req, res) => {
       assignedTo: assignedTo || 'Squad Member'
     });
   }
+  await saveGroupTrip(code, trip);
   res.json({ success: true, trip });
 });
 
@@ -5012,10 +4891,11 @@ const rentalBookingsStore = [
   }
 ];
 
-// Create New Rental Booking
+// Create New Rental Booking (Server-validated pricing & clean dates)
 router.post('/rentals/book', async (req, res) => {
   const {
     bookingId,
+    vehicleId,
     customerName,
     customerEmail,
     customerPhone,
@@ -5030,36 +4910,80 @@ router.post('/rentals/book', async (req, res) => {
     totalAmount,
     deposit,
     paymentId,
-    paymentStatus
+    paymentStatus,
+    razorpayOrderId,
+    razorpaySignature
   } = req.body;
 
-  const newRentalBooking = {
-    id: 'rb-' + Date.now(),
-    booking_id: bookingId || 'GOA-RENT-' + Math.floor(100000 + Math.random() * 900000),
-    customer_name: customerName || 'Goa Tourist',
-    customer_email: customerEmail || 'tourist@example.com',
-    customer_phone: customerPhone || '+91 9800000000',
-    driving_license: drivingLicense || 'DL-PENDING',
-    vehicle_name: vehicleName || 'Yamaha Fascino 125cc',
-    category: category || 'scooter',
-    daily_price: Number(dailyPrice) || 450,
-    rental_days: Number(rentalDays) || 1,
-    pickup_hub: pickupHub || 'Panaji Hub',
-    pickup_date: pickupDate || '2026-07-22',
-    dropoff_date: dropoffDate || '2026-07-23',
-    total_amount: Number(totalAmount) || 500,
-    deposit: Number(deposit) || 1000,
-    payment_id: paymentId || 'pay_RZP_' + Date.now(),
-    payment_status: paymentStatus || 'PAID',
-    status: 'Confirmed',
-    created_at: new Date().toISOString()
-  };
+  if (!customerName || !customerEmail || !customerPhone) {
+    return res.status(400).json({ message: 'Customer name, email, and phone are required.' });
+  }
 
-  rentalBookingsStore.unshift(newRentalBooking);
+  if (String(razorpayOrderId || '').startsWith('order_') && process.env.RAZORPAY_KEY_SECRET) {
+    if (!razorpaySignature) {
+      return res.status(400).json({ message: 'Missing Razorpay signature.' });
+    }
+    const expected = crypto
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
+      .update(`${razorpayOrderId}|${paymentId}`)
+      .digest('hex');
+    if (expected !== razorpaySignature) {
+      return res.status(400).json({ message: 'Rental payment signature mismatch.' });
+    }
+  }
 
-  // Try DB insert if table exists
+  const cleanDays = Math.max(1, parseInt(rentalDays, 10) || 1);
+  let verifiedDailyPrice = Math.max(100, Number(dailyPrice) || 450);
+  let verifiedDeposit = Math.max(0, Number(deposit) || 1000);
+  let verifiedVehicleName = vehicleName || 'Goa Rental Vehicle';
+
+  let conn = null;
   try {
-    const conn = await pool.getConnection();
+    conn = await pool.getConnection();
+    if (vehicleId || vehicleName) {
+      const [vRows] = vehicleId
+        ? await conn.execute('SELECT name, daily_price, deposit FROM rental_vehicles WHERE id = ? LIMIT 1', [String(vehicleId)])
+        : await conn.execute('SELECT name, daily_price, deposit FROM rental_vehicles WHERE LOWER(name) = LOWER(?) LIMIT 1', [String(vehicleName)]);
+      if (vRows && vRows.length > 0) {
+        verifiedDailyPrice = Number(vRows[0].daily_price);
+        verifiedDeposit = Number(vRows[0].deposit);
+        verifiedVehicleName = vRows[0].name;
+      }
+    }
+
+    const serverComputedTotal = Number(totalAmount) > 0
+      ? Math.max(cleanDays * verifiedDailyPrice, Number(totalAmount))
+      : cleanDays * verifiedDailyPrice;
+
+    const toSqlDate = (d) => {
+      const s = String(d || '').split(' at ')[0].trim();
+      return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : new Date().toISOString().split('T')[0];
+    };
+
+    const newRentalBooking = {
+      id: 'rb-' + Date.now(),
+      booking_id: bookingId || 'GOA-RENT-' + Math.floor(100000 + Math.random() * 900000),
+      customer_name: String(customerName).trim(),
+      customer_email: String(customerEmail).trim(),
+      customer_phone: String(customerPhone).trim(),
+      driving_license: drivingLicense || 'DL-PENDING',
+      vehicle_name: verifiedVehicleName,
+      category: category || 'scooter',
+      daily_price: verifiedDailyPrice,
+      rental_days: cleanDays,
+      pickup_hub: pickupHub || 'Panaji Hub',
+      pickup_date: toSqlDate(pickupDate),
+      dropoff_date: toSqlDate(dropoffDate),
+      total_amount: serverComputedTotal,
+      deposit: verifiedDeposit,
+      payment_id: paymentId || 'pay_RZP_' + Date.now(),
+      payment_status: paymentStatus || (paymentId ? 'PAID' : 'Pending'),
+      status: 'Confirmed',
+      created_at: new Date().toISOString()
+    };
+
+    rentalBookingsStore.unshift(newRentalBooking);
+
     await conn.execute(
       `INSERT INTO rental_bookings 
        (booking_id, customer_name, customer_email, customer_phone, driving_license, vehicle_name, category, daily_price, rental_days, pickup_hub, pickup_date, dropoff_date, total_amount, deposit, payment_id, payment_status, status, created_at)
@@ -5083,40 +5007,39 @@ router.post('/rentals/book', async (req, res) => {
         newRentalBooking.payment_status
       ]
     );
-    try {
-      const optUser = getOptionalUser(req);
-      await ensurePaymentTransactionsTable(conn);
-      await conn.execute(
-        `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, customer_phone, details_json, amount, razorpay_payment_id, status)
-         VALUES (?, ?, 'rental', ?, ?, ?, ?, ?, ?, ?, 'Paid')
-         ON DUPLICATE KEY UPDATE status = 'Paid', razorpay_payment_id = VALUES(razorpay_payment_id)`,
-        [
-          newRentalBooking.booking_id,
-          optUser?.userId || null,
-          `${newRentalBooking.vehicle_name} (${newRentalBooking.rental_days} Days)`,
-          newRentalBooking.customer_name,
-          newRentalBooking.customer_email,
-          newRentalBooking.customer_phone,
-          JSON.stringify({
-            hub: newRentalBooking.pickup_hub,
-            pickupDate: newRentalBooking.pickup_date,
-            dropoffDate: newRentalBooking.dropoff_date,
-            deposit: newRentalBooking.deposit,
-            license: newRentalBooking.driving_license
-          }),
-          newRentalBooking.total_amount,
-          newRentalBooking.payment_id
-        ]
-      );
-    } catch (ptErr) {
-      console.warn('[Rental Payment Transaction Notice]:', ptErr.message);
-    }
-    conn.release();
-  } catch (err) {
-    // Ignore DB error and fallback to memory store
-  }
 
-  res.status(201).json({ success: true, booking: newRentalBooking });
+    const optUser = getOptionalUser(req);
+    await ensurePaymentTransactionsTable(conn);
+    await conn.execute(
+      `INSERT INTO payment_transactions (payment_ref, user_id, category, title, customer_name, customer_email, customer_phone, details_json, amount, razorpay_payment_id, status)
+       VALUES (?, ?, 'rental', ?, ?, ?, ?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE status = VALUES(status), razorpay_payment_id = VALUES(razorpay_payment_id)`,
+      [
+        newRentalBooking.booking_id,
+        optUser?.userId || null,
+        `${newRentalBooking.vehicle_name} (${newRentalBooking.rental_days} Days)`,
+        newRentalBooking.customer_name,
+        newRentalBooking.customer_email,
+        newRentalBooking.customer_phone,
+        JSON.stringify({
+          hub: newRentalBooking.pickup_hub,
+          pickupDate: newRentalBooking.pickup_date,
+          dropoffDate: newRentalBooking.dropoff_date,
+          deposit: newRentalBooking.deposit,
+          license: newRentalBooking.driving_license
+        }),
+        newRentalBooking.total_amount,
+        newRentalBooking.payment_id,
+        newRentalBooking.payment_status === 'PAID' ? 'Paid' : 'Pending'
+      ]
+    );
+    return res.status(201).json({ success: true, booking: newRentalBooking });
+  } catch (err) {
+    console.error('Rental book error:', err.message);
+    return res.status(500).json({ message: 'Failed to create rental booking' });
+  } finally {
+    if (conn) conn.release();
+  }
 });
 
 // Get User Rental Bookings (Protected)
@@ -5211,8 +5134,7 @@ router.get('/rentals/vehicles', async (req, res) => {
 // Rental Partner & Admin: Add New Car / Scooter to TiDB Fleet
 router.post('/rentals/vehicles', authenticateToken, async (req, res) => {
   const role = req.user?.role;
-  const email = (req.user?.email || '').toLowerCase();
-  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+  if (role !== 'rental' && role !== 'admin') {
     return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
   }
 
@@ -5293,33 +5215,47 @@ router.post('/rentals/vehicles', authenticateToken, async (req, res) => {
 // Rental Partner & Admin: Update Vehicle Status / Price / Hub
 router.put('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
   const role = req.user?.role;
-  const email = (req.user?.email || '').toLowerCase();
-  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+  if (role !== 'rental' && role !== 'admin') {
     return res.status(403).json({ message: 'Access denied' });
   }
   const { id } = req.params;
-  const { status, dailyPrice, hub } = req.body;
+  const { status, dailyPrice, hub, name, description, image, deposit } = req.body;
 
   const mem = rentalVehiclesMemoryStore.find(v => v.id === id);
   if (mem) {
     if (status) mem.status = status;
     if (dailyPrice !== undefined) mem.daily_price = Number(dailyPrice);
     if (hub) mem.hub = hub;
+    if (name) mem.name = String(name).trim();
+    if (description) mem.description = description;
+    if (image) mem.image = image;
+    if (deposit !== undefined) mem.deposit = Number(deposit);
   }
 
   try {
     const conn = await pool.getConnection();
+    const [existing] = await conn.execute('SELECT vendor_user_id FROM rental_vehicles WHERE id = ?', [id]);
+    if (existing.length > 0 && role !== 'admin' && existing[0].vendor_user_id && existing[0].vendor_user_id !== req.user.userId) {
+      conn.release();
+      return res.status(403).json({ message: 'You can only update vehicles in your own fleet' });
+    }
     const sets = [];
     const params = [];
     if (status) { sets.push('status = ?'); params.push(status); }
     if (dailyPrice !== undefined) { sets.push('daily_price = ?'); params.push(Number(dailyPrice)); }
     if (hub) { sets.push('hub = ?'); params.push(hub); }
+    if (name) { sets.push('name = ?'); params.push(String(name).trim()); }
+    if (description) { sets.push('description = ?'); params.push(description); }
+    if (image) { sets.push('image = ?'); params.push(image); }
+    if (deposit !== undefined) { sets.push('deposit = ?'); params.push(Number(deposit)); }
     if (sets.length > 0) {
       params.push(id);
       await conn.execute(`UPDATE rental_vehicles SET ${sets.join(', ')} WHERE id = ?`, params);
     }
     conn.release();
-  } catch (err) {}
+  } catch (err) {
+    console.warn('[Update Vehicle DB Notice]:', err.message);
+  }
 
   res.json({ success: true, id, status });
 });
@@ -5327,19 +5263,24 @@ router.put('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
 // Rental Partner & Admin: Remove Vehicle from Fleet
 router.delete('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
   const role = req.user?.role;
-  const email = (req.user?.email || '').toLowerCase();
-  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+  if (role !== 'rental' && role !== 'admin') {
     return res.status(403).json({ message: 'Access denied' });
   }
   const { id } = req.params;
-  const idx = rentalVehiclesMemoryStore.findIndex(v => v.id === id);
-  if (idx !== -1) rentalVehiclesMemoryStore.splice(idx, 1);
 
   try {
     const conn = await pool.getConnection();
+    const [existing] = await conn.execute('SELECT vendor_user_id FROM rental_vehicles WHERE id = ?', [id]);
+    if (existing.length > 0 && role !== 'admin' && existing[0].vendor_user_id && existing[0].vendor_user_id !== req.user.userId) {
+      conn.release();
+      return res.status(403).json({ message: 'You can only remove vehicles from your own fleet' });
+    }
     await conn.execute('DELETE FROM rental_vehicles WHERE id = ?', [id]);
     conn.release();
   } catch (err) {}
+
+  const idx = rentalVehiclesMemoryStore.findIndex(v => v.id === id);
+  if (idx !== -1) rentalVehiclesMemoryStore.splice(idx, 1);
 
   res.json({ success: true, id });
 });
@@ -5347,8 +5288,7 @@ router.delete('/rentals/vehicles/:id', authenticateToken, async (req, res) => {
 // Rental Partner & Admin: GET All Rental Bookings
 router.get('/rentals/partner-bookings', authenticateToken, async (req, res) => {
   const role = req.user?.role;
-  const email = (req.user?.email || '').toLowerCase();
-  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+  if (role !== 'rental' && role !== 'admin') {
     return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
   }
   try {
@@ -5363,8 +5303,7 @@ router.get('/rentals/partner-bookings', authenticateToken, async (req, res) => {
 // Rental Partner & Admin: Update Rental Booking Status
 router.put('/rentals/partner-bookings/:id/status', authenticateToken, async (req, res) => {
   const role = req.user?.role;
-  const email = (req.user?.email || '').toLowerCase();
-  if (role !== 'rental' && role !== 'admin' && !email.includes('rental')) {
+  if (role !== 'rental' && role !== 'admin') {
     return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
   }
   const { id } = req.params;
@@ -5382,8 +5321,8 @@ router.put('/rentals/partner-bookings/:id/status', authenticateToken, async (req
   res.json({ success: true, status });
 });
 
-// Admin: GET All Rental Bookings
-router.get('/admin/rental-bookings', async (req, res) => {
+// Admin: GET All Rental Bookings (Protected)
+router.get('/admin/rental-bookings', authenticateToken, verifyAdmin, async (req, res) => {
   try {
     const conn = await pool.getConnection();
     const [rows] = await conn.execute('SELECT * FROM rental_bookings ORDER BY created_at DESC');
@@ -5395,8 +5334,8 @@ router.get('/admin/rental-bookings', async (req, res) => {
   res.json(rentalBookingsStore);
 });
 
-// Admin: Update Rental Booking Status
-router.put('/admin/rental-bookings/:id/status', async (req, res) => {
+// Admin: Update Rental Booking Status (Protected)
+router.put('/admin/rental-bookings/:id/status', authenticateToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
 
@@ -5461,23 +5400,38 @@ router.get('/vendors/listings', async (req, res) => {
   }
 });
 
-// Shack & Dining Partner: Real-Time Dashboard Summary (listings + culinary/shack payments)
+// Shack & Dining Partner: Real-Time Dashboard Summary (scoped by partner unless Admin)
 router.get('/vendors/dashboard-summary', authenticateToken, async (req, res) => {
   const role = req.user?.role;
+  const userId = req.user?.userId;
+  const userEmail = (req.user?.email || '').toLowerCase().trim();
   if (role !== 'vendor' && role !== 'admin') {
     return res.status(403).json({ message: 'Shack / Vendor access required' });
   }
   try {
     const conn = await pool.getConnection();
-    const [listings] = await conn.execute('SELECT * FROM vendor_listings ORDER BY created_at DESC');
+    const [listings] = role === 'admin'
+      ? await conn.execute('SELECT * FROM vendor_listings ORDER BY created_at DESC')
+      : await conn.execute(
+          'SELECT * FROM vendor_listings WHERE vendor_user_id = ? OR LOWER(TRIM(email)) = ? ORDER BY created_at DESC',
+          [userId, userEmail]
+        );
+    const [products] = role === 'admin'
+      ? await conn.execute('SELECT * FROM marketplace_products ORDER BY created_at DESC')
+      : await conn.execute('SELECT * FROM marketplace_products WHERE vendor_user_id = ? ORDER BY created_at DESC', [userId]);
     await ensurePaymentTransactionsTable(conn);
     const [orders] = await conn.execute(
       "SELECT * FROM payment_transactions WHERE category = 'culinary' ORDER BY created_at DESC LIMIT 50"
     );
+    const [enquiries] = role === 'admin'
+      ? await conn.execute('SELECT * FROM business_enquiries ORDER BY created_at DESC LIMIT 50')
+      : await conn.execute('SELECT * FROM business_enquiries WHERE partner_user_id = ? ORDER BY created_at DESC LIMIT 50', [userId]);
     conn.release();
     const totalRevenue = (orders || []).reduce((sum, o) => sum + Number(o.amount || 0), 0);
     return res.json({
       listings: listings || [],
+      products: products || [],
+      enquiries: enquiries || [],
       orders: (orders || []).map(o => ({
         ...o,
         details: o.details_json ? (() => { try { return JSON.parse(o.details_json); } catch { return {}; } })() : {}
@@ -5486,11 +5440,11 @@ router.get('/vendors/dashboard-summary', authenticateToken, async (req, res) => 
       totalOrders: (orders || []).length
     });
   } catch (err) {
-    return res.json({ listings: [], orders: [], totalRevenue: 0, totalOrders: 0 });
+    return res.json({ listings: [], products: [], enquiries: [], orders: [], totalRevenue: 0, totalOrders: 0 });
   }
 });
 
-// Shack Partner: Toggle open / seasonal pause ONLY for already approved listings
+// Shack Partner: Toggle open / seasonal pause ONLY for own approved listings
 router.put('/vendors/listings/:id/status', authenticateToken, async (req, res) => {
   const role = req.user?.role;
   if (role !== 'vendor' && role !== 'admin') {
@@ -5503,10 +5457,16 @@ router.put('/vendors/listings/:id/status', authenticateToken, async (req, res) =
   }
   try {
     const conn = await pool.getConnection();
-    const [rows] = await conn.execute('SELECT status FROM vendor_listings WHERE id = ?', [id]);
-    if (rows.length > 0 && rows[0].status === 'Pending Review' && role !== 'admin') {
-      conn.release();
-      return res.status(403).json({ message: 'Listing must be approved by Admin first' });
+    const [rows] = await conn.execute('SELECT status, vendor_user_id FROM vendor_listings WHERE id = ?', [id]);
+    if (rows.length > 0) {
+      if (role !== 'admin' && rows[0].vendor_user_id && rows[0].vendor_user_id !== req.user.userId) {
+        conn.release();
+        return res.status(403).json({ message: 'You can only update your own listing status' });
+      }
+      if (rows[0].status === 'Pending Review' && role !== 'admin') {
+        conn.release();
+        return res.status(403).json({ message: 'Listing must be approved by Admin first' });
+      }
     }
     await conn.execute('UPDATE vendor_listings SET status = ? WHERE id = ?', [status, id]);
     conn.release();
@@ -5514,22 +5474,39 @@ router.put('/vendors/listings/:id/status', authenticateToken, async (req, res) =
   res.json({ success: true, id, status });
 });
 
-// POST Register Vendor / Submit Listing
+// POST Register Vendor / Submit Listing (authenticated partner or open submission tied to user if signed in)
 router.post('/vendors/listings', async (req, res) => {
-  const { title, type, location, ownerName, email, phone, licenseNumber, capacityOrInventory, documents } = req.body;
+  const optUser = getOptionalUser(req);
+  const {
+    title, type, location, taluka, village, description, priceRange,
+    ownershipType, womenLed, imageUrl, ownerName, email, phone, licenseNumber,
+    capacityOrInventory, documents
+  } = req.body;
+  if (!title || !location) {
+    return res.status(400).json({ message: 'Business title and location are required.' });
+  }
   const newListing = {
     id: `v-${Date.now()}`,
-    title: title || 'Goa Partner Shack',
+    vendor_user_id: optUser?.userId || null,
+    title: String(title).trim(),
     type: type || 'Beach Shack',
-    location: location || 'North Goa',
+    location: String(location).trim(),
+    taluka: taluka || null,
+    village: village || null,
+    description: description || null,
+    priceRange: priceRange || null,
+    ownershipType: ownershipType || 'Independent Local',
+    womenLed: Boolean(womenLed),
+    imageUrl: imageUrl || null,
     ownerName: ownerName || 'Goan Partner',
-    email: email || 'partner@shackgoa.com',
+    email: email || optUser?.email || 'partner@shackgoa.com',
     phone: phone || '+91 98221XXXXX',
     licenseNumber: licenseNumber || 'GOA-TSM-2026-PENDING',
     capacityOrInventory: capacityOrInventory || '25 Units',
     documents: documents || {},
     registeredAt: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }),
     status: 'Pending Review',
+    verification_tier: 'Pending Verification',
     activeBookings: 0,
     revenueThisMonth: 0,
     rating: 5.0
@@ -5539,39 +5516,60 @@ router.post('/vendors/listings', async (req, res) => {
   try {
     const conn = await pool.getConnection();
     await conn.execute(
-      'INSERT INTO vendor_listings (id, title, type, location, owner_name, email, phone, license_number, capacity_inventory, documents_json, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [newListing.id, newListing.title, newListing.type, newListing.location, newListing.ownerName, newListing.email, newListing.phone, newListing.licenseNumber, newListing.capacityOrInventory, JSON.stringify(newListing.documents), 'Pending Review']
+      `INSERT INTO vendor_listings
+       (id, vendor_user_id, title, type, location, taluka, village, description, price_range, image_url, ownership_type, women_led, owner_name, email, phone, license_number, capacity_inventory, documents_json, status, verification_tier)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Pending Review', 'Pending Verification')`,
+      [
+        newListing.id, newListing.vendor_user_id, newListing.title, newListing.type, newListing.location,
+        newListing.taluka, newListing.village, newListing.description, newListing.priceRange, newListing.imageUrl,
+        newListing.ownershipType, newListing.womenLed ? 1 : 0, newListing.ownerName, newListing.email,
+        newListing.phone, newListing.licenseNumber, newListing.capacityOrInventory, JSON.stringify(newListing.documents)
+      ]
     );
     conn.release();
-  } catch (err) {}
+  } catch (err) {
+    console.warn('[Vendor Listing DB Insert Notice]:', err.message);
+  }
 
   res.status(201).json({ success: true, listing: newListing });
 });
 
-// PUT Admin Approve Vendor Listing
-router.put('/admin/vendors/listings/:id/approve', async (req, res) => {
+// PUT Admin Approve Vendor Listing (Protected + Audit Logged)
+router.put('/admin/vendors/listings/:id/approve', authenticateToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
   const item = vendorListingsStore.find(v => v.id === id);
-  if (item) item.status = 'Active';
+  if (item) {
+    item.status = 'Active';
+    item.verification_tier = 'Platform Verified';
+  }
 
   try {
     const conn = await pool.getConnection();
-    await conn.execute('UPDATE vendor_listings SET status = ? WHERE id = ?', ['Active', id]);
+    await conn.execute(
+      "UPDATE vendor_listings SET status = 'Active', verification_tier = 'Platform Verified' WHERE id = ?",
+      [id]
+    );
+    await logAdminAudit(conn, req.user.userId, 'APPROVE_VENDOR_LISTING', 'vendor_listing', id, null);
     conn.release();
   } catch (err) {}
 
   res.json({ success: true, item });
 });
 
-// PUT Admin Reject Vendor Listing
-router.put('/admin/vendors/listings/:id/reject', async (req, res) => {
+// PUT Admin Reject Vendor Listing (Protected + Audit Logged)
+router.put('/admin/vendors/listings/:id/reject', authenticateToken, verifyAdmin, async (req, res) => {
   const { id } = req.params;
+  const { rejectionReason } = req.body || {};
   const index = vendorListingsStore.findIndex(v => v.id === id);
   if (index !== -1) vendorListingsStore.splice(index, 1);
 
   try {
     const conn = await pool.getConnection();
-    await conn.execute('DELETE FROM vendor_listings WHERE id = ?', [id]);
+    await conn.execute(
+      "UPDATE vendor_listings SET status = 'Rejected', rejection_reason = ? WHERE id = ?",
+      [rejectionReason || 'Rejected during verification review', id]
+    );
+    await logAdminAudit(conn, req.user.userId, 'REJECT_VENDOR_LISTING', 'vendor_listing', id, rejectionReason || null);
     conn.release();
   } catch (err) {}
 
@@ -5694,9 +5692,12 @@ router.post('/payments/verify-order', async (req, res) => {
     return res.status(400).json({ message: 'Missing payment verification details.' });
   }
 
-  if (razorpayOrderId && razorpaySignature && String(razorpayOrderId).startsWith('order_')) {
+  if (String(razorpayOrderId || '').startsWith('order_') && process.env.RAZORPAY_KEY_SECRET) {
+    if (!razorpaySignature) {
+      return res.status(400).json({ message: 'Missing Razorpay payment signature.' });
+    }
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
       .update(`${razorpayOrderId}|${razorpayPaymentId}`)
       .digest('hex');
     if (expectedSignature !== razorpaySignature) {
@@ -6009,11 +6010,25 @@ router.post('/marketplace/checkout', async (req, res) => {
     return res.status(400).json({ message: 'Customer name, email, phone, and delivery address are required.' });
   }
 
-  const totalAmount = items.reduce((sum, item) => {
-    const price = Number(item.price) || 0;
-    const qty = Math.max(1, parseInt(item.quantity, 10) || 1);
-    return sum + price * qty;
-  }, 0);
+  // Recompute authoritative item prices from DB / catalog instead of trusting client prices
+  const catalogPriceMap = new Map(SEEDED_MARKETPLACE_PRODUCTS.map(p => [p.id, Number(p.price)]));
+  try {
+    const pConn = await pool.getConnection();
+    const [dbProds] = await pConn.execute("SELECT id, price FROM marketplace_products WHERE status = 'Active'");
+    pConn.release();
+    for (const row of dbProds) catalogPriceMap.set(String(row.id), Number(row.price));
+  } catch {}
+
+  const sanitizedItems = items.map(item => {
+    const serverPrice = catalogPriceMap.get(String(item.id));
+    return {
+      ...item,
+      price: serverPrice && serverPrice > 0 ? serverPrice : (Number(item.price) || 0),
+      quantity: Math.max(1, parseInt(item.quantity, 10) || 1)
+    };
+  });
+
+  const totalAmount = sanitizedItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
 
   if (totalAmount <= 0) {
     return res.status(400).json({ message: 'Invalid order amount.' });
@@ -6041,7 +6056,7 @@ router.post('/marketplace/checkout', async (req, res) => {
     customer_email: customer.email,
     customer_phone: customer.phone,
     shipping_address: customer.address,
-    items,
+    items: sanitizedItems,
     total_amount: totalAmount,
     razorpay_order_id: razorpayOrderId,
     status: 'pending',
@@ -6071,7 +6086,7 @@ router.post('/marketplace/checkout', async (req, res) => {
     await conn.execute(
       `INSERT INTO marketplace_orders (order_ref, customer_name, customer_email, customer_phone, shipping_address, items_json, total_amount, razorpay_order_id, status)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      [orderRef, customer.name, customer.email, customer.phone, customer.address, JSON.stringify(items), totalAmount, razorpayOrderId]
+      [orderRef, customer.name, customer.email, customer.phone, customer.address, JSON.stringify(sanitizedItems), totalAmount, razorpayOrderId]
     );
     await ensurePaymentTransactionsTable(conn);
     await conn.execute(
@@ -6080,11 +6095,11 @@ router.post('/marketplace/checkout', async (req, res) => {
       [
         orderRef,
         optUser?.userId || null,
-        items.map(i => `${i.title || i.name} x${i.quantity || 1}`).join(', ').slice(0, 250),
+        sanitizedItems.map(i => `${i.title || i.name} x${i.quantity || 1}`).join(', ').slice(0, 250),
         customer.name,
         customer.email,
         customer.phone,
-        JSON.stringify({ items, address: customer.address }),
+        JSON.stringify({ items: sanitizedItems, address: customer.address }),
         totalAmount,
         razorpayOrderId
       ]
@@ -6112,10 +6127,13 @@ router.post('/marketplace/verify', async (req, res) => {
     return res.status(400).json({ message: 'Missing payment verification details.' });
   }
 
-  // Verify HMAC-SHA256 signature whenever a real Razorpay order ID & signature are provided
-  if (razorpayOrderId && razorpaySignature && String(razorpayOrderId).startsWith('order_')) {
+  // Verify HMAC-SHA256 signature whenever a live Razorpay order ID is used
+  if (String(razorpayOrderId || '').startsWith('order_') && process.env.RAZORPAY_KEY_SECRET) {
+    if (!razorpaySignature) {
+      return res.status(400).json({ message: 'Missing Razorpay payment signature.' });
+    }
     const expectedSignature = crypto
-      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET || '')
+      .createHmac('sha256', process.env.RAZORPAY_KEY_SECRET)
       .update(`${razorpayOrderId}|${razorpayPaymentId}`)
       .digest('hex');
 
@@ -6185,6 +6203,18 @@ router.post('/marketplace/verify', async (req, res) => {
     message: 'Payment verified and marketplace order confirmed!'
   });
 });
+
+// Mount Modular Community, Onboarding, Enquiries, Public Guides, Fraud & Impact Routes
+router.use(createCommunityRouter({
+  pool,
+  emailService,
+  authenticateToken,
+  verifyAdmin,
+  getOptionalUser,
+  jwtSecret,
+  authLimiter,
+  enquiryLimiter
+}));
 
 module.exports = router;
 

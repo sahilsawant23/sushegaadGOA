@@ -63,6 +63,10 @@ import CulinaryExperiences from './pages/CulinaryExperiences';
 import KonkaniPhrasebook from './pages/KonkaniPhrasebook';
 import EcoTourism from './pages/EcoTourism';
 import Payments from './pages/Payments';
+import GuidesDirectory from './pages/GuidesDirectory';
+import DiscoverLocal from './pages/DiscoverLocal';
+import Homestays from './pages/Homestays';
+import Experiences from './pages/Experiences';
 
 const AppContent = () => {
   const location = useLocation();
@@ -81,6 +85,10 @@ const AppContent = () => {
           <Route path="/" element={<Home />} />
           <Route path="/tours" element={<Tours />} />
           <Route path="/tours/:id" element={<TourDetails />} />
+          <Route path="/guides" element={<GuidesDirectory />} />
+          <Route path="/discover" element={<DiscoverLocal />} />
+          <Route path="/homestays" element={<Homestays />} />
+          <Route path="/experiences" element={<Experiences />} />
           <Route path="/destinations" element={<Destinations />} />
           <Route path="/destinations/:regionName" element={<RegionDetails />} />
           <Route path="/destination/beach/:id" element={<BeachDetails />} />

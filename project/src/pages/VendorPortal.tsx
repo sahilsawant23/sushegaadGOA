@@ -2,56 +2,98 @@ import React, { useState, useEffect } from 'react';
 import { VendorListing } from '../types';
 import {
   Store, DollarSign, Calendar, TrendingUp, Clock, ToggleLeft, ToggleRight,
-  Plus, X, Power, Utensils, Sparkles, Menu, CheckCircle, Compass, ShieldAlert, User
+  Plus, X, Power, Utensils, Sparkles, Menu, CheckCircle, Compass, ShieldAlert, User,
+  MessageSquare, Edit3, Package, Upload
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { API_BASE_URL } from '../config';
+import { GOA_TALUKAS } from '../data/goaTalukas';
 
 const VendorPortal: React.FC = () => {
   const { state, signOut } = useAuth();
   const navigate = useNavigate();
 
-  const [listings, setListings] = useState<VendorListing[]>([]);
+  const [listings, setListings] = useState<any[]>([]);
+  const [products, setProducts] = useState<any[]>([]);
+  const [sellerOrders, setSellerOrders] = useState<any[]>([]);
+  const [enquiries, setEnquiries] = useState<any[]>([]);
   const [orders, setOrders] = useState<any[]>([]);
   const [totalRevenue, setTotalRevenue] = useState<number>(0);
   const [totalOrders, setTotalOrders] = useState<number>(0);
   const [loadingData, setLoadingData] = useState<boolean>(true);
-  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'bookings' | 'payouts'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'listings' | 'enquiries' | 'products' | 'bookings' | 'payouts'>('overview');
   const [menuOpen, setMenuOpen] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [editingListing, setEditingListing] = useState<any | null>(null);
+  const [editingProduct, setEditingProduct] = useState<any | null>(null);
+  const [isProductModalOpen, setIsProductModalOpen] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
   const [newType, setNewType] = useState<string>('Beach Shack');
   const [newLocation, setNewLocation] = useState('');
+  const [newTaluka, setNewTaluka] = useState('Bardez');
+  const [newPriceRange, setNewPriceRange] = useState('');
+  const [newDescription, setNewDescription] = useState('');
   const [newLicense, setNewLicense] = useState('');
   const [newCapacity, setNewCapacity] = useState('40 Tables & Sunbeds');
+  const [newImageUrl, setNewImageUrl] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  const [newProduct, setNewProduct] = useState({
+    title: '',
+    artisanName: '',
+    taluka: 'Bardez',
+    originVillage: '',
+    category: 'Handicrafts',
+    price: '750',
+    stock: '20',
+    story: '',
+    womenLed: false,
+    image: ''
+  });
 
   const fetchRealtimeSummary = async (silent = false) => {
     if (!silent) setLoadingData(true);
     try {
       const token = localStorage.getItem('token');
       if (!token) return;
-      const res = await fetch(`${API_BASE_URL}/vendors/dashboard-summary`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
+      const [res, sellerOrdersRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/vendors/dashboard-summary`, {
+          headers: { Authorization: `Bearer ${token}` }
+        }),
+        fetch(`${API_BASE_URL}/marketplace/seller-orders`, {
+          headers: { Authorization: `Bearer ${token}` }
+        })
+      ]);
+      if (sellerOrdersRes.ok) {
+        const soData = await sellerOrdersRes.json();
+        setSellerOrders(Array.isArray(soData) ? soData : []);
+      }
       if (res.ok) {
         const data = await res.json();
-        const serverListings: VendorListing[] = (Array.isArray(data.listings) ? data.listings : [])
+        const serverListings = (Array.isArray(data.listings) ? data.listings : [])
           .filter((v: any) => !String(v.type || '').toLowerCase().includes('rental'))
           .map((v: any) => ({
             id: String(v.id),
             title: v.title,
             type: v.type,
             location: v.location,
+            taluka: v.taluka || '',
+            description: v.description || '',
+            priceRange: v.price_range || v.priceRange || '',
+            imageUrl: v.image_url || v.imageUrl || '',
+            capacityOrInventory: v.capacity_inventory || v.capacityOrInventory || '',
             activeBookings: Number(v.active_bookings || v.activeBookings || 0),
             revenueThisMonth: Number(v.revenue_this_month || v.revenueThisMonth || 0),
             rating: Number(v.rating || 5.0),
             status: (v.status || 'Pending Review') as VendorListing['status']
           }));
         setListings(serverListings);
+        setProducts(Array.isArray(data.products) ? data.products : []);
+        setEnquiries(Array.isArray(data.enquiries) ? data.enquiries : []);
         setOrders(Array.isArray(data.orders) ? data.orders : []);
         setTotalRevenue(Number(data.totalRevenue || 0));
         setTotalOrders(Number(data.totalOrders || 0));
@@ -124,21 +166,54 @@ const VendorPortal: React.FC = () => {
     }
   };
 
+  const handlePhotoUpload = async (file: File, target: 'listing' | 'edit' | 'product') => {
+    const token = localStorage.getItem('token');
+    if (!token) return;
+    setUploadingPhoto(true);
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await fetch(`${API_BASE_URL}/upload`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: fd
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Upload failed');
+      if (target === 'listing') setNewImageUrl(data.url);
+      else if (target === 'edit' && editingListing) setEditingListing({ ...editingListing, imageUrl: data.url });
+      else setNewProduct((p) => ({ ...p, image: data.url }));
+      toast.success('Photo uploaded!');
+    } catch (err: any) {
+      toast.error(err.message || 'Photo upload failed');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
   const handleAddListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newTitle.trim() || !newLocation.trim()) {
-      toast.error('Please enter shack/restaurant name and location');
+      toast.error('Please enter business name and location');
       return;
     }
 
     try {
+      const token = localStorage.getItem('token');
       const res = await fetch(`${API_BASE_URL}/vendors/listings`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
         body: JSON.stringify({
           title: newTitle.trim(),
           type: newType,
           location: newLocation.trim(),
+          taluka: newTaluka,
+          priceRange: newPriceRange.trim() || undefined,
+          description: newDescription.trim() || undefined,
+          imageUrl: newImageUrl || undefined,
           ownerName: state.profile?.full_name || 'Goa Shack Partner',
           email: state.user?.email || 'vendor@shackgoa.com',
           phone: state.profile?.phone || '+91 9823445566',
@@ -151,6 +226,9 @@ const VendorPortal: React.FC = () => {
         setNewTitle('');
         setNewLocation('');
         setNewLicense('');
+        setNewPriceRange('');
+        setNewDescription('');
+        setNewImageUrl('');
         setIsAddModalOpen(false);
         fetchRealtimeSummary(true);
       } else {
@@ -158,6 +236,150 @@ const VendorPortal: React.FC = () => {
       }
     } catch {
       toast.error('Network error submitting listing');
+    }
+  };
+
+  const handleSaveEditListing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingListing) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/vendors/listings/${editingListing.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          title: editingListing.title,
+          location: editingListing.location,
+          taluka: editingListing.taluka,
+          priceRange: editingListing.priceRange,
+          description: editingListing.description,
+          capacityOrInventory: editingListing.capacityOrInventory,
+          imageUrl: editingListing.imageUrl
+        })
+      });
+      if (res.ok) {
+        toast.success('Updated listing details!');
+        setEditingListing(null);
+        fetchRealtimeSummary(true);
+      } else {
+        const d = await res.json();
+        toast.error(d.message || 'Failed to save changes');
+      }
+    } catch {
+      toast.error('Network error updating listing');
+    }
+  };
+
+  const handleEnquiryStatus = async (enquiryId: number, status: string) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/enquiries/${enquiryId}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ status })
+      });
+      if (res.ok) {
+        toast.success(`Enquiry marked ${status}`);
+        setEnquiries((prev) => prev.map((e) => (e.id === enquiryId ? { ...e, status } : e)));
+      }
+    } catch {
+      toast.error('Failed to update enquiry');
+    }
+  };
+
+  const handleSellerOrderStatus = async (orderRef: string, fulfillmentStatus: string) => {
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/marketplace/seller-orders/${encodeURIComponent(orderRef)}/status`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ fulfillmentStatus })
+      });
+      if (res.ok) {
+        toast.success(`Order ${orderRef} marked ${fulfillmentStatus}`);
+        setSellerOrders((prev) =>
+          prev.map((o) => (o.order_ref === orderRef ? { ...o, fulfillment_status: fulfillmentStatus } : o))
+        );
+      } else {
+        toast.error('Failed to update order status');
+      }
+    } catch {
+      toast.error('Network error updating order status');
+    }
+  };
+
+  const handleSaveProductEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/marketplace/products/${encodeURIComponent(editingProduct.id)}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          title: editingProduct.title,
+          price: Number(editingProduct.price),
+          stock: Number(editingProduct.stock),
+          story: editingProduct.story,
+          taluka: editingProduct.taluka,
+          originVillage: editingProduct.origin_village
+        })
+      });
+      if (res.ok) {
+        toast.success('Product updated');
+        setEditingProduct(null);
+        fetchRealtimeSummary(true);
+      } else {
+        toast.error('Failed to update product');
+      }
+    } catch {
+      toast.error('Network error updating product');
+    }
+  };
+
+  const handleAddProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newProduct.title.trim() || !newProduct.price) return;
+    try {
+      const token = localStorage.getItem('token');
+      const res = await fetch(`${API_BASE_URL}/marketplace/products`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({
+          ...newProduct,
+          artisanName: newProduct.artisanName.trim() || state.profile?.full_name || 'Goan Artisan',
+          price: Number(newProduct.price),
+          stock: Number(newProduct.stock) || 10
+        })
+      });
+      if (res.ok) {
+        toast.success('Craft / food product submitted for Admin approval!');
+        setIsProductModalOpen(false);
+        setNewProduct({
+          title: '', artisanName: '', taluka: 'Bardez', originVillage: '',
+          category: 'Handicrafts', price: '750', stock: '20', story: '', womenLed: false, image: ''
+        });
+        fetchRealtimeSummary(true);
+      } else {
+        toast.error('Could not submit product');
+      }
+    } catch {
+      toast.error('Network error submitting product');
     }
   };
 
@@ -189,8 +411,10 @@ const VendorPortal: React.FC = () => {
 
   const menuItems = [
     { id: 'overview' as const, icon: Clock, label: 'Overview' },
-    { id: 'listings' as const, icon: Store, label: 'Shacks & Restaurants' },
-    { id: 'bookings' as const, icon: Utensils, label: 'Table & Dining Orders' },
+    { id: 'listings' as const, icon: Store, label: 'Venues & Homestays' },
+    { id: 'enquiries' as const, icon: MessageSquare, label: 'Customer Enquiries' },
+    { id: 'products' as const, icon: Package, label: 'Marketplace Products' },
+    { id: 'bookings' as const, icon: Utensils, label: 'Dining Reservations' },
     { id: 'payouts' as const, icon: DollarSign, label: 'Payouts & Revenue' }
   ];
 
@@ -204,11 +428,10 @@ const VendorPortal: React.FC = () => {
           setActiveTab(id);
           setMenuOpen(false);
         }}
-        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
-          isSelected
+        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${isSelected
           ? 'bg-blue-600 text-white shadow-sm'
           : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
-        }`}
+          }`}
       >
         <span className="flex items-center space-x-3">
           <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
@@ -222,6 +445,11 @@ const VendorPortal: React.FC = () => {
         {id === 'bookings' && totalOrders > 0 && (
           <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
             {totalOrders}
+          </span>
+        )}
+        {id === 'enquiries' && enquiries.length > 0 && (
+          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'}`}>
+            {enquiries.length}
           </span>
         )}
       </button>
@@ -454,13 +682,12 @@ const VendorPortal: React.FC = () => {
                               <h4 className="font-bold text-slate-900 dark:text-white text-sm mt-0.5">{item.title}</h4>
                             </div>
                             <span
-                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                                item.status === 'Active'
-                                  ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                  : item.status === 'Pending Review'
+                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${item.status === 'Active'
+                                ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                : item.status === 'Pending Review'
                                   ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
                                   : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                              }`}
+                                }`}
                             >
                               {item.status === 'Active' ? 'Approved & Live' : item.status}
                             </span>
@@ -516,24 +743,32 @@ const VendorPortal: React.FC = () => {
                               {item.status === 'Active'
                                 ? 'Live on website — customers can reserve & pay right now.'
                                 : item.status === 'Pending Review'
-                                ? 'Waiting for Admin approval before showing on the website.'
-                                : 'Temporarily paused from public listings.'}
+                                  ? 'Waiting for Admin approval before showing on the website.'
+                                  : 'Temporarily paused from public listings.'}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center space-x-4">
+                        <div className="flex items-center space-x-3">
                           <span
-                            className={`text-xs font-bold px-3 py-1 rounded-full ${
-                              item.status === 'Active'
-                                ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                : item.status === 'Pending Review'
+                            className={`text-xs font-bold px-3 py-1 rounded-full ${item.status === 'Active'
+                              ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                              : item.status === 'Pending Review'
                                 ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
                                 : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                            }`}
+                              }`}
                           >
                             {item.status === 'Pending Review' ? 'Pending Admin Approval' : item.status}
                           </span>
+
+                          <button
+                            type="button"
+                            onClick={() => setEditingListing({ ...item })}
+                            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600"
+                            title="Edit listing details & photo"
+                          >
+                            <Edit3 className="w-4 h-4" />
+                          </button>
 
                           {item.status !== 'Pending Review' && (
                             <button
@@ -552,6 +787,150 @@ const VendorPortal: React.FC = () => {
                       </div>
                     ))
                   )}
+                </motion.div>
+              )}
+
+              {activeTab === 'enquiries' && (
+                <motion.div
+                  key="enquiries"
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.25 }}
+                  className="space-y-4"
+                >
+                  {enquiries.length === 0 ? (
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-8 border border-slate-200 dark:border-slate-700 text-center">
+                      <MessageSquare className="w-12 h-12 text-blue-500 mx-auto mb-3" />
+                      <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">No Customer Enquiries Yet</h3>
+                      <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto mt-1">
+                        Direct messages from tourists interested in your venue, homestay, or artisan products appear here immediately.
+                      </p>
+                    </div>
+                  ) : (
+                    enquiries.map((enq) => (
+                      <div key={enq.id} className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div>
+                            <span className="text-xs font-bold text-blue-600 dark:text-blue-400 uppercase">{enq.target_name}</span>
+                            <h4 className="font-bold text-slate-900 dark:text-white text-base">{enq.customer_name} • {enq.guests || 1} Guests</h4>
+                            <p className="text-xs text-slate-500 dark:text-slate-400">
+                              {enq.customer_email} {enq.customer_phone ? `• ${enq.customer_phone}` : ''} {enq.preferred_date ? `• Date: ${enq.preferred_date}` : ''}
+                            </p>
+                          </div>
+                          <select
+                            aria-label={`Update enquiry ${enq.id} status`}
+                            value={enq.status}
+                            onChange={(e) => handleEnquiryStatus(enq.id, e.target.value)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900"
+                          >
+                            <option value="New">New</option>
+                            <option value="Contacted">Contacted</option>
+                            <option value="Confirmed">Confirmed</option>
+                            <option value="Closed">Closed</option>
+                          </select>
+                        </div>
+                        <p className="text-sm text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900/60 p-3 rounded-xl">{enq.message}</p>
+                      </div>
+                    ))
+                  )}
+                </motion.div>
+              )}
+
+              {activeTab === 'products' && (
+                <motion.div
+                  key="products"
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.25 }}
+                  className="space-y-4"
+                >
+                  <div className="flex items-center justify-between bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700">
+                    <p className="text-xs text-slate-600 dark:text-slate-300">List authentic handicrafts, spices, cashews, or baked goods directly on the Goan Marketplace.</p>
+                    <button
+                      type="button"
+                      onClick={() => setIsProductModalOpen(true)}
+                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0"
+                    >
+                      + Add Craft / Food Product
+                    </button>
+                  </div>
+                  {products.length === 0 ? (
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-8 border border-slate-200 dark:border-slate-700 text-center text-sm text-slate-500">
+                      No marketplace products submitted under your account yet.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      {products.map((p) => (
+                        <div key={p.id} className="bg-white dark:bg-slate-800 rounded-2xl p-4 border border-slate-200 dark:border-slate-700 flex items-center gap-4">
+                          <img src={p.image} alt={p.title} className="h-16 w-16 rounded-xl object-cover shrink-0" />
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-bold text-sm text-slate-900 dark:text-white truncate">{p.title}</h4>
+                            <p className="text-xs text-slate-500">₹{Number(p.price).toLocaleString('en-IN')} • {p.taluka} • Stock: {p.stock}</p>
+                            <span className={`inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${p.status === 'Active' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
+                              {p.status}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setEditingProduct(p)}
+                            className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-700 text-xs font-bold hover:bg-amber-50 dark:hover:bg-amber-950/40 shrink-0"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Seller Orders & Settlement Disclosure */}
+                  <div className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 space-y-4">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                          Artisan Marketplace Orders ({sellerOrders.length})
+                        </h3>
+                        <p className="text-xs text-slate-500 dark:text-slate-400">
+                          Track customer craft orders and update fulfillment stage. Automated split payouts are not yet enabled; settlements are reconciled via bank/UPI after delivery.
+                        </p>
+                      </div>
+                    </div>
+                    {sellerOrders.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-4 text-center">No customer orders for your products yet.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {sellerOrders.map((so) => (
+                          <div key={so.order_ref} className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <span className="text-xs font-mono font-bold text-amber-600 dark:text-amber-400">{so.order_ref}</span>
+                                <h4 className="font-bold text-sm text-slate-900 dark:text-white">{so.customer_name}</h4>
+                                <p className="text-xs text-slate-500">{so.shipping_address}</p>
+                              </div>
+                              <div className="flex items-center gap-3">
+                                <span className="text-sm font-extrabold text-emerald-600 dark:text-emerald-400">
+                                  ₹{Number(so.seller_subtotal || 0).toLocaleString('en-IN')}
+                                </span>
+                                <select
+                                  aria-label={`Fulfillment status for ${so.order_ref}`}
+                                  value={so.fulfillment_status || 'Confirmed'}
+                                  onChange={(e) => handleSellerOrderStatus(so.order_ref, e.target.value)}
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
+                                >
+                                  <option value="Confirmed">Confirmed</option>
+                                  <option value="Processing">Processing</option>
+                                  <option value="Shipped">Shipped</option>
+                                  <option value="Delivered">Delivered</option>
+                                </select>
+                              </div>
+                            </div>
+                            <p className="text-[11px] text-slate-500">{so.settlement_note}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </motion.div>
               )}
 
@@ -704,11 +1083,254 @@ const VendorPortal: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Taluka</label>
+                    <select
+                      value={newTaluka}
+                      onChange={(e) => setNewTaluka(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm outline-none"
+                    >
+                      {GOA_TALUKAS.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Price Range</label>
+                    <input
+                      type="text"
+                      placeholder="₹300 - ₹800"
+                      value={newPriceRange}
+                      onChange={(e) => setNewPriceRange(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Description &amp; Local Highlights</label>
+                  <textarea
+                    rows={2}
+                    placeholder="Fresh fish curry, local recipes, village hospitality..."
+                    value={newDescription}
+                    onChange={(e) => setNewDescription(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm outline-none"
+                  />
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold">
+                    <Upload className="w-3.5 h-3.5 text-blue-500" />
+                    <span>{uploadingPhoto ? 'Uploading...' : (newImageUrl ? 'Photo Attached' : 'Upload Venue Photo')}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0];
+                        if (f) handlePhotoUpload(f, 'listing');
+                      }}
+                    />
+                  </label>
+                </div>
+
                 <button
                   type="submit"
                   className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md transition text-sm mt-2"
                 >
                   Submit for Admin Approval
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Existing Listing Modal */}
+        {editingListing && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-200 dark:border-slate-700">
+              <button onClick={() => setEditingListing(null)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+              <h3 className="text-lg font-extrabold mb-4">Edit Business Profile</h3>
+              <form onSubmit={handleSaveEditListing} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={editingListing.title}
+                  onChange={(e) => setEditingListing({ ...editingListing, title: e.target.value })}
+                  placeholder="Business Name"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <input
+                  type="text"
+                  required
+                  value={editingListing.location}
+                  onChange={(e) => setEditingListing({ ...editingListing, location: e.target.value })}
+                  placeholder="Location"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <input
+                  type="text"
+                  value={editingListing.priceRange || ''}
+                  onChange={(e) => setEditingListing({ ...editingListing, priceRange: e.target.value })}
+                  placeholder="Price range (e.g. ₹400 - ₹900)"
+                  className="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <textarea
+                  rows={2}
+                  value={editingListing.description || ''}
+                  onChange={(e) => setEditingListing({ ...editingListing, description: e.target.value })}
+                  placeholder="Short description..."
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold">
+                  <Upload className="w-3.5 h-3.5 text-blue-500" />
+                  <span>{editingListing.imageUrl ? 'Replace Photo' : 'Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handlePhotoUpload(f, 'edit');
+                    }}
+                  />
+                </label>
+                <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-sm">
+                  Save Changes
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Add Artisan / Craft Product Modal */}
+        {isProductModalOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-200 dark:border-slate-700">
+              <button onClick={() => setIsProductModalOpen(false)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+              <h3 className="text-lg font-extrabold mb-4">List Local Goan Craft or Food</h3>
+              <form onSubmit={handleAddProduct} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  placeholder="Product Name (e.g. Handmade Kunbi Cushion)"
+                  value={newProduct.title}
+                  onChange={(e) => setNewProduct({ ...newProduct, title: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={newProduct.taluka}
+                    onChange={(e) => setNewProduct({ ...newProduct, taluka: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  >
+                    {GOA_TALUKAS.map((t) => <option key={t.name} value={t.name}>{t.name}</option>)}
+                  </select>
+                  <input
+                    type="text"
+                    placeholder="Origin Village"
+                    value={newProduct.originVillage}
+                    onChange={(e) => setNewProduct({ ...newProduct, originVillage: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="Price (INR)"
+                    value={newProduct.price}
+                    onChange={(e) => setNewProduct({ ...newProduct, price: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="Stock Qty"
+                    value={newProduct.stock}
+                    onChange={(e) => setNewProduct({ ...newProduct, stock: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  placeholder="Craft story & materials..."
+                  value={newProduct.story}
+                  onChange={(e) => setNewProduct({ ...newProduct, story: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <label className="flex items-center gap-2 text-xs font-semibold">
+                  <input
+                    type="checkbox"
+                    checked={newProduct.womenLed}
+                    onChange={(e) => setNewProduct({ ...newProduct, womenLed: e.target.checked })}
+                  />
+                  <span>Made by Women Artisan / SHG Collective</span>
+                </label>
+                <label className="cursor-pointer inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold">
+                  <Upload className="w-3.5 h-3.5 text-amber-500" />
+                  <span>{newProduct.image ? 'Product Photo Ready' : 'Upload Product Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) handlePhotoUpload(f, 'product');
+                    }}
+                  />
+                </label>
+                <button type="submit" className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl text-sm">
+                  Submit Craft to Marketplace
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {/* Edit Artisan Product Modal */}
+        {editingProduct && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div className="bg-white dark:bg-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl relative border border-slate-200 dark:border-slate-700">
+              <button onClick={() => setEditingProduct(null)} className="absolute top-4 right-4 text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+              <h3 className="text-lg font-extrabold mb-4">Edit Product: {editingProduct.title}</h3>
+              <form onSubmit={handleSaveProductEdit} className="space-y-3">
+                <input
+                  type="text"
+                  required
+                  value={editingProduct.title || ''}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, title: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={editingProduct.price || 0}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, price: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    value={editingProduct.stock || 0}
+                    onChange={(e) => setEditingProduct({ ...editingProduct, stock: e.target.value })}
+                    className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                  />
+                </div>
+                <textarea
+                  rows={2}
+                  value={editingProduct.story || ''}
+                  onChange={(e) => setEditingProduct({ ...editingProduct, story: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm"
+                />
+                <button type="submit" className="w-full bg-amber-600 hover:bg-amber-700 text-white font-bold py-2.5 rounded-xl text-sm">
+                  Save Product Changes
                 </button>
               </form>
             </div>

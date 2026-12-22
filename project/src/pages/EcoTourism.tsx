@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
-import { Leaf, TreePine, Calculator, Heart, MapPin } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { Leaf, TreePine, Calculator, MapPin, ShieldCheck, MessageSquare } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import EnquiryModal from '../components/common/EnquiryModal';
+import SEO from '../components/common/SEO';
 
 const ECO_INITIATIVES = [
   {
@@ -40,6 +42,7 @@ const EcoTourism: React.FC = () => {
   const [transportMode, setTransportMode] = useState<'flight' | 'train' | 'car'>('flight');
   const [distanceKm, setDistanceKm] = useState<number>(600); // e.g. Mumbai to Goa ~ 550-600km
   const [travelers, setTravelers] = useState<number>(2);
+  const [enquiryDrive, setEnquiryDrive] = useState<any | null>(null);
 
   // Carbon factor: Flight ~ 0.15kg/km, Train ~ 0.04kg/km, Car ~ 0.12kg/km per person
   const factor = transportMode === 'flight' ? 0.15 : transportMode === 'train' ? 0.04 : 0.12;
@@ -135,21 +138,44 @@ const EcoTourism: React.FC = () => {
               </div>
             </div>
 
-            <button
-              onClick={() => {
-                toast.success(`Thank you! ₹${saplingsNeeded * 100} pledged to plant ${saplingsNeeded} Mangrove saplings in Goa!`);
-              }}
+            <Link
+              to="/experiences"
               className="w-full md:w-auto bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-6 py-3.5 rounded-2xl shadow-lg transition text-xs flex items-center justify-center space-x-2"
             >
-              <Heart className="w-4 h-4" />
-              <span>Plant {saplingsNeeded} Mangroves (₹{saplingsNeeded * 100})</span>
-            </button>
+              <TreePine className="w-4 h-4" />
+              <span>Explore Low-Impact Village Trails</span>
+            </Link>
+          </div>
+          <p className="text-[11px] text-slate-500 mt-3">
+            Note: Estimate only (~{estimatedCO2Kg} kg CO₂; {saplingsNeeded} saplings benchmark). Sushegaad GOA does not collect tree-planting funds online without verified conservation partner receipts.
+          </p>
+        </div>
+
+        {/* Visitor Etiquette & Community Guidelines */}
+        <div className="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 sm:p-8 mb-10 shadow-sm">
+          <h2 className="text-xl font-black text-slate-900 dark:text-white mb-4 flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-emerald-600" />
+            <span>Responsible Goa Visitor Etiquette</span>
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs text-slate-600 dark:text-slate-300">
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
+              <strong className="text-slate-900 dark:text-white block mb-1">Respect Village &amp; Sacred Spaces</strong>
+              Dress modestly in temples and historic churches, ask permission before photographing residents, and keep noise low in residential villages.
+            </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
+              <strong className="text-slate-900 dark:text-white block mb-1">Coastal &amp; Turtle Protection</strong>
+              Never drive on beaches, use flashlights near Morjim/Galgibaga Olive Ridley nesting zones, or litter along trails and waterfalls.
+            </div>
+            <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60">
+              <strong className="text-slate-900 dark:text-white block mb-1">Buy Direct &amp; Pay Fairly</strong>
+              Support local artisans, shacks, family homestays, and guides directly rather than unverified touts. Report overcharging via listing pages.
+            </div>
           </div>
         </div>
 
         {/* Eco Initiatives List */}
         <h2 className="text-2xl font-black text-slate-900 dark:text-white mb-6">
-          Community Eco-Drives & Green Stays
+          Community Eco-Drives &amp; Volunteer Enquiries
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -188,10 +214,11 @@ const EcoTourism: React.FC = () => {
 
               <div className="p-6 pt-0 border-t border-slate-100 dark:border-slate-800 mt-auto">
                 <button
-                  onClick={() => toast.success(`Registered as volunteer for ${item.title}!`)}
-                  className="w-full bg-slate-900 dark:bg-slate-800 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-2xl text-xs transition"
+                  onClick={() => setEnquiryDrive(item)}
+                  className="w-full bg-slate-900 dark:bg-slate-800 hover:bg-emerald-600 text-white font-bold py-2.5 rounded-2xl text-xs transition flex items-center justify-center gap-1.5"
                 >
-                  Join / Volunteer Drive
+                  <MessageSquare className="w-3.5 h-3.5" />
+                  <span>Send Volunteer / Visit Enquiry</span>
                 </button>
               </div>
             </div>
@@ -199,6 +226,16 @@ const EcoTourism: React.FC = () => {
         </div>
 
       </div>
+      <SEO title="Responsible & Eco-Tourism — Sushegaad GOA" description="Visitor etiquette, low-impact village travel, and volunteer enquiries across Goa." />
+      {enquiryDrive && (
+        <EnquiryModal
+          isOpen={Boolean(enquiryDrive)}
+          onClose={() => setEnquiryDrive(null)}
+          targetType="experience"
+          targetId={enquiryDrive.id}
+          targetName={`${enquiryDrive.title} (${enquiryDrive.organizer})`}
+        />
+      )}
     </div>
   );
 };

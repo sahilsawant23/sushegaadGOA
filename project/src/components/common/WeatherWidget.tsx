@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Cloud, Sun, CloudRain, Moon, CloudMoon, CloudSun, ChevronDown } from 'lucide-react';
+import { API_BASE_URL } from '../../config';
 
 interface WeatherData {
     temp: number;
@@ -22,46 +23,16 @@ const WeatherWidget: React.FC<{ compact?: boolean }> = ({ compact = false }) => 
     useEffect(() => {
         const fetchWeather = async () => {
             try {
-                const API_KEY = 'fe0e635e9c0eb54af58e1d54e5c10e93';
-
-                // Map display names to API names where they differ
-                const apiLocationMap: Record<string, string> = {
-                    'Margao': 'Madgaon',
-                    // Add others if needed effectively
-                };
-
-                const queryCity = apiLocationMap[location] || location;
-                const query = `${queryCity},Goa,IN`;
-
-                const response = await fetch(
-                    `https://api.openweathermap.org/data/2.5/weather?q=${query}&units=metric&appid=${API_KEY}`
-                );
+                const response = await fetch(`${API_BASE_URL}/weather?city=${encodeURIComponent(location)}`);
 
                 if (response.ok) {
                     const data = await response.json();
 
-                    const main = data.weather[0]?.main;
-                    const iconCode = data.weather[0]?.icon || '';
-                    const isNight = iconCode.endsWith('n');
-
-                    let condition: WeatherData['condition'] = 'Sunny';
-
-                    if (main === 'Clear') condition = 'Sunny';
-                    else if (main === 'Clouds') {
-                        if (data.weather[0]?.id === 801 || data.weather[0]?.id === 802) {
-                            condition = 'Partly Cloudy';
-                        } else {
-                            condition = 'Cloudy';
-                        }
-                    }
-                    else if (['Rain', 'Drizzle', 'Thunderstorm'].includes(main)) condition = 'Rainy';
-                    else condition = 'Cloudy';
-
                     setWeather({
-                        temp: Math.round(data.main.temp),
-                        condition,
-                        location: location, // Use selected location name
-                        isNight
+                        temp: Math.round(Number(data.temp ?? 28)),
+                        condition: data.condition || 'Sunny',
+                        location: data.location || location,
+                        isNight: Boolean(data.isNight)
                     });
                 } else {
                     throw new Error('API Error');

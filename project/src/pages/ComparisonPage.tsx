@@ -120,7 +120,7 @@ const ComparisonPage: React.FC = () => {
                                 {items.map((item) => (
                                     <td key={item.id} className="p-6">
                                         <Link
-                                            to={item.category === 'tour' ? `/tours/${item.id}` : `/destinations/beach/${item.id}`} // Basic logic, improve for other types
+                                            to={item.category === 'tour' ? `/tours/${item.id}` : `/destination/beach/${item.id}`}
                                             className="block w-full text-center px-4 py-2 border border-transparent text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 transition-colors"
                                         >
                                             View Details

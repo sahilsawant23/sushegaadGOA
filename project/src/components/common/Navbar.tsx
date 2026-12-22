@@ -1,26 +1,30 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, User, Heart } from 'lucide-react';
+import { Menu, X, User, Heart, Globe } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import { useAuth } from '../../context/AuthContext';
 import WeatherWidget from './WeatherWidget';
 import ThemeToggle from './ThemeToggle';
 import CurrencySelector from './CurrencySelector';
+import EmergencySOSModal from './EmergencySOSModal';
 
 const Navbar: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [showSOS, setShowSOS] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
   const { state, signOut } = useAuth();
+  const { t, i18n } = useTranslation();
 
   const navItems = [
-    { name: 'Home', path: '/' },
-    { name: 'Rentals', path: '/rentals' },
-    { name: 'Tours', path: '/tours' },
-    { name: 'Destinations', path: '/destinations' },
-    { name: 'Nightlife', path: '/nightlife' },
-    { name: 'Blog', path: '/blog' },
-    { name: 'About', path: '/about' },
-    { name: 'Contact', path: '/contact' }
+    { name: t('nav.home'), path: '/' },
+    { name: 'Discover Local', path: '/discover' },
+    { name: 'Homestays', path: '/homestays' },
+    { name: t('nav.guides'), path: '/guides' },
+    { name: 'Experiences', path: '/experiences' },
+    { name: t('nav.marketplace'), path: '/marketplace' },
+    { name: t('nav.destinations'), path: '/destinations' },
+    { name: t('nav.rentals'), path: '/rentals' }
   ];
 
   const isActive = (path: string) => location.pathname === path;
@@ -30,14 +34,6 @@ const Navbar: React.FC = () => {
     setIsMenuOpen(false);
     navigate('/');
   };
-
-  function setShowSOS(_arg0: boolean) {
-    throw new Error('Function not implemented.');
-  }
-
-  function setShowTelemetry(_arg0: boolean) {
-    throw new Error('Function not implemented.');
-  }
 
   return (
     <nav className="clean-header shadow-sm relative z-40">
@@ -69,6 +65,20 @@ const Navbar: React.FC = () => {
           {/* User Section & Toggles */}
           <div className="hidden md:flex items-center space-x-3">
             <div className="flex items-center space-x-2 border-r pr-3 border-gray-200 dark:border-gray-700">
+              <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
+                <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
+                <select
+                  aria-label="Select display language"
+                  value={i18n.language?.split('-')[0] || 'en'}
+                  onChange={(e) => i18n.changeLanguage(e.target.value)}
+                  className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer dark:bg-slate-900"
+                >
+                  <option value="en">EN</option>
+                  <option value="kok">कोंकणी</option>
+                  <option value="mr">मराठी</option>
+                  <option value="hi">हिन्दी</option>
+                </select>
+              </div>
               <CurrencySelector />
               <ThemeToggle />
             </div>
@@ -78,6 +88,7 @@ const Navbar: React.FC = () => {
                 {!state.isAdmin && (
                   <Link
                     to="/wishlist"
+                    aria-label="Open saved wishlist"
                     className="p-2 text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                   >
                     <Heart className="h-5 w-5" />
@@ -178,6 +189,7 @@ const Navbar: React.FC = () => {
           <div className="flex items-center space-x-2 md:hidden">
             <ThemeToggle />
             <button
+              aria-label={isMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               onClick={() => setIsMenuOpen(!isMenuOpen)}
               className="p-2 rounded-md text-gray-700 dark:text-gray-300 hover:text-blue-600 dark:hover:text-blue-400 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
             >
@@ -193,12 +205,13 @@ const Navbar: React.FC = () => {
           <div className="py-2 border-b border-gray-100 dark:border-gray-700 mb-2 flex justify-between items-center">
             <WeatherWidget compact={true} />
             <div className="flex items-center gap-2">
-              <button
-                onClick={() => { setIsMenuOpen(false); setShowTelemetry(true); }}
+              <Link
+                to="/eco-tourism"
+                onClick={() => setIsMenuOpen(false)}
                 className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-600 font-bold text-xs"
               >
-                Telemetry
-              </button>
+                Eco Hub
+              </Link>
               <button
                 onClick={() => { setIsMenuOpen(false); setShowSOS(true); }}
                 className="px-2.5 py-1 rounded-lg bg-rose-50 text-rose-600 font-bold text-xs"
@@ -301,6 +314,7 @@ const Navbar: React.FC = () => {
           </div>
         </div>
       )}
+      <EmergencySOSModal isOpen={showSOS} onClose={() => setShowSOS(false)} />
     </nav>
   );
 };

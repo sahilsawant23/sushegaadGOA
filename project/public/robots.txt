@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /dashboard
+Disallow: /vendor/portal
+Disallow: /shack/dashboard
+Disallow: /rental/dashboard
+Disallow: /guide/dashboard
+Sitemap: https://sushegaadgoa.pages.dev/sitemap.xml

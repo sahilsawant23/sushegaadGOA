@@ -38,30 +38,38 @@ const Hero: React.FC = () => {
           transition={{ duration: 0.7 }}
         >
           <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-white/10 backdrop-blur-md border border-white/20 text-white font-medium text-xs tracking-wide mb-6">
-            Experience Goa's Heritage, Beaches & Nightlife
+            Community-First Tourism • Discover Local. Support Goa.
           </div>
 
           <h1 className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight mb-6 leading-tight">
-            Discover the True Beauty of <span className="text-blue-400">Goa</span>
+            Discover Goa. <span className="text-blue-400">Support Its People.</span> Experience the Real Goa.
           </h1>
 
           <p className="text-base sm:text-lg lg:text-xl mb-8 max-w-2xl mx-auto text-slate-200 font-normal leading-relaxed">
-            Pristine golden beaches, vibrant seaside parties, rich Portuguese-Goan heritage & authentic coastal culture.
+            Explore authentic Goan destinations, meet local entrepreneurs, discover family-run stays, shop from local artisans, and experience Goa through the communities that make it special.
           </p>
 
-          {/* Quick Action Navigation Links */}
+          {/* Primary Mission CTAs */}
           <div className="flex flex-wrap items-center justify-center gap-3 mb-8 text-sm font-semibold">
             <Link
-              to="/group-planner"
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
+              to="/discover"
+              className="px-6 py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white shadow-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
             >
-              <Users className="h-4 w-4" />
-              Group Trip Planner
+              <MapPin className="h-4 w-4" />
+              Discover Local Goa
+            </Link>
+
+            <Link
+              to="/vendor/register"
+              className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
+            >
+              <Sparkles className="h-4 w-4" />
+              List Your Business — Free
             </Link>
 
             <Link
               to="/ai-planner"
-              className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
+              className="px-5 py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 backdrop-blur-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
             >
               <Sparkles className="h-4 w-4 text-amber-300" />
               AI Trip Planner
