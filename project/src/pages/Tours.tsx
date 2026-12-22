@@ -32,9 +32,11 @@ const Tours: React.FC = () => {
   }, [searchParams]);
 
   useEffect(() => {
-    fetch(`${API_BASE_URL}/tours`)
-      .then(res => res.json())
-      .then(data => {
+    Promise.all([
+      fetch(`${API_BASE_URL}/tours`).then(res => res.ok ? res.json() : []).catch(() => []),
+      fetch(`${API_BASE_URL}/vendors/listings?status=Active`).then(res => res.ok ? res.json() : []).catch(() => [])
+    ])
+      .then(([data, vendorRows]) => {
         const apiTours = Array.isArray(data) ? data.map((tour: any) => ({
           ...tour,
           images: tour.image_url ? [tour.image_url] : (tour.images || []),
@@ -43,9 +45,32 @@ const Tours: React.FC = () => {
           reviewCount: tour.reviewCount || tour.review_count || 0
         })) : [];
 
+        const waterSportTours = Array.isArray(vendorRows)
+          ? vendorRows
+              .filter((r: any) => {
+                const t = String(r.type || '').toLowerCase();
+                return t.includes('water') || t.includes('kayak') || t.includes('boat');
+              })
+              .map((r: any) => ({
+                id: `ws-${r.id}`,
+                title: r.title,
+                description: r.description || `Approved Water Sports activity at ${r.location || 'Goa Coast'}.`,
+                price: 1500,
+                duration: '2 hours',
+                duration_hours: 2,
+                category: 'Adventure',
+                destination_name: r.location || r.taluka || 'Goa Coast',
+                maxGroupSize: 8,
+                rating: Number(r.rating || 4.8),
+                reviewCount: 14,
+                images: [r.image_url || 'https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=800&q=80']
+              }))
+          : [];
+
         const mergedMap = new Map();
         mockTours.forEach(mt => mergedMap.set(String(mt.id), mt));
         apiTours.forEach(at => mergedMap.set(String(at.id), at));
+        waterSportTours.forEach(wt => mergedMap.set(String(wt.id), wt));
         setTours(Array.from(mergedMap.values()));
         setLoading(false);
       })
@@ -325,10 +350,10 @@ const Tours: React.FC = () => {
                     <span className="text-gray-500 dark:text-gray-400 text-sm ml-1">per person</span>
                   </div>
                   <Link
-                    to={`/tours/${tour.id}`}
+                    to={String(tour.id).startsWith('ws-') ? '/discover?category=watersports' : `/tours/${tour.id}`}
                     className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-lg transition-colors"
                   >
-                    View Details
+                    {String(tour.id).startsWith('ws-') ? 'View & Enquire' : 'View Details'}
                   </Link>
                 </div>
               </div>

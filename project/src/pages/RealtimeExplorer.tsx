@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { MapPin, Clock, Search, Heart, Star, Navigation, Coffee, Bed, UtensilsCrossed, PartyPopper, Coins } from 'lucide-react';
 import { useWishlist } from '../context/WishlistContext';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
 import { fallbackRealtimePlaces } from '../data/fallbackRealtimePlaces';
 
 interface Place {
@@ -90,12 +90,46 @@ const RealtimeExplorer: React.FC = () => {
 
         try {
             const url = `${API_BASE_URL}/realtime/places?category=${selectedCategory}&region=${selectedRegion}&search=${encodeURIComponent(searchQuery)}`;
-            const response = await fetch(url, { signal: controller.signal });
+            const [response, vendorsRes] = await Promise.all([
+                fetch(url, { signal: controller.signal }),
+                fetch(`${API_BASE_URL}/vendors/listings?status=Active`, { signal: controller.signal }).catch(() => null)
+            ]);
             if (!response.ok) {
                 throw new Error('Backend server temporarily unavailable');
             }
             const data = await response.json();
-            const apiPlaces = Array.isArray(data) ? data : [];
+            let apiPlaces = Array.isArray(data) ? data : [];
+            if (vendorsRes && vendorsRes.ok) {
+                const vRows = await vendorsRes.json();
+                if (Array.isArray(vRows)) {
+                    const approvedDiningAndShacks: Place[] = vRows
+                        .filter((r: any) => {
+                            const t = String(r.type || '').toLowerCase();
+                            return (
+                                (t.includes('shack') || t.includes('restaurant') || t.includes('dining') || t.includes('bakery') || t.includes('cafe')) &&
+                                !t.includes('homestay') &&
+                                !t.includes('farm') &&
+                                !t.includes('artisan') &&
+                                !t.includes('water') &&
+                                !t.includes('rental')
+                            );
+                        })
+                        .map((r: any) => ({
+                            id: `vendor-${r.id}`,
+                            name: r.title,
+                            type: String(r.type || '').toLowerCase().includes('shack') ? 'Beach Shack' : 'Restaurant',
+                            location: `${r.location || ''}${r.taluka ? `, ${r.taluka}` : ''}`.replace(/^,\s*/, '') || 'Goa',
+                            region: String(r.location || '').toLowerCase().includes('south') ? 'South Goa' : 'North Goa',
+                            description: r.description || `Verified ${r.type} at ${r.location}.`,
+                            priceRange: 'Mid-range' as const,
+                            openingHours: r.operating_hours || '9:00 AM - 11:00 PM',
+                            image: r.image_url ? getImageUrl(r.image_url) : 'https://images.unsplash.com/photo-1517248135467-4c7edcad34c4?w=800&q=80',
+                            rating: Number(r.rating || 4.8),
+                            reviewCount: 12
+                        }));
+                    apiPlaces = [...approvedDiningAndShacks, ...apiPlaces];
+                }
+            }
             if (apiPlaces.length > 0 && !searchQuery && selectedRegion === 'all') {
                 categoryCacheRef.current[selectedCategory] = apiPlaces;
             }

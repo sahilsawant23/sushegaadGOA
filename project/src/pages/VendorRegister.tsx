@@ -189,10 +189,10 @@ const VendorRegister: React.FC = () => {
         <div className="text-center mb-8">
           <div className="inline-flex items-center space-x-2 px-3.5 py-1.5 rounded-full bg-emerald-100/80 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold mb-3">
             <Sparkles className="w-3.5 h-3.5" />
-            <span>Free Basic Visibility • Community-First Partner Onboarding</span>
+            <span>Free Community Onboarding • Verified Before Going Live</span>
           </div>
           <h1 className="text-3xl sm:text-4xl font-black tracking-tight mb-2">
-            List Your Goan Business Directly
+            Local Business &amp; Transport Partner Registration
           </h1>
           <p className="text-slate-500 dark:text-slate-400 text-sm max-w-2xl mx-auto">
             Zero listing fees for local Goan shacks, homestays, artisans, farmers, transport providers, and community cooperatives. All listings start as <strong>Self-Listed (Pending Verification)</strong> until reviewed by Sushegaad GOA moderators.

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   Search, MapPin, ShieldCheck, MessageSquare, Phone, Flag, Sparkles, Clock, Store, Home, Compass, Award, ShoppingBag
 } from 'lucide-react';
@@ -8,11 +8,12 @@ import { GOA_TALUKAS, OWNERSHIP_TYPES, VERIFICATION_TIER_META } from '../data/go
 import EnquiryModal from '../components/common/EnquiryModal';
 import ReportModal from '../components/common/ReportModal';
 import SEO from '../components/common/SEO';
+import { useAuth } from '../context/AuthContext';
 
 interface LocalDiscoveryItem {
   id: string;
   sourceId: string;
-  kind: 'business' | 'homestay' | 'experience' | 'guide' | 'artisan';
+  kind: 'business' | 'shack' | 'dining' | 'homestay' | 'experience' | 'guide' | 'artisan' | 'rental' | 'watersports';
   name: string;
   category: string;
   ownerName: string;
@@ -31,11 +32,13 @@ interface LocalDiscoveryItem {
 }
 
 const DiscoverLocal: React.FC = () => {
+  const { state: authState } = useAuth();
+  const [searchParams] = useSearchParams();
   const [items, setItems] = useState<LocalDiscoveryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [region, setRegion] = useState('All');
   const [taluka, setTaluka] = useState('All');
-  const [category, setCategory] = useState('All');
+  const [category, setCategory] = useState(searchParams.get('category') || 'All');
   const [ownershipType, setOwnershipType] = useState('All');
   const [womenLedOnly, setWomenLedOnly] = useState(false);
   const [verifiedOnly, setVerifiedOnly] = useState(false);
@@ -116,12 +119,14 @@ const DiscoverLocal: React.FC = () => {
               Connect directly with local Goan eateries, village homestays, independent guides, artisans, farmers, and women-led collectives across all 12 talukas. Rankings rotate fairly daily—never pay-to-win.
             </p>
           </div>
-          <Link
-            to="/vendor/register"
-            className="px-6 py-3.5 bg-white text-teal-900 hover:bg-blue-50 font-bold rounded-xl shadow-lg text-sm shrink-0 text-center"
-          >
-            List Your Business — Free
-          </Link>
+          {!authState.isAuthenticated && (
+            <Link
+              to="/vendor/register"
+              className="px-6 py-3.5 bg-white text-teal-900 hover:bg-blue-50 font-bold rounded-xl shadow-lg text-sm shrink-0 text-center"
+            >
+              Partner With Us — Free
+            </Link>
+          )}
         </div>
       </div>
 
@@ -176,11 +181,14 @@ const DiscoverLocal: React.FC = () => {
               className="px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold"
             >
               <option value="All">All Categories</option>
-              <option value="business">Shacks &amp; Local Eateries</option>
+              <option value="shack">Beach Shacks</option>
+              <option value="dining">Local Eateries &amp; Bakeries</option>
               <option value="homestay">Family Homestays</option>
-              <option value="guide">Local Guides</option>
-              <option value="artisan">Artisans &amp; Crafts</option>
               <option value="experience">Village &amp; Farm Experiences</option>
+              <option value="artisan">Artisans &amp; Crafts</option>
+              <option value="guide">Local Guides</option>
+              <option value="rental">Vehicle &amp; Transport</option>
+              <option value="watersports">Water Sports</option>
             </select>
 
             <select
@@ -333,7 +341,13 @@ const DiscoverLocal: React.FC = () => {
         <EnquiryModal
           isOpen={Boolean(enquiryTarget)}
           onClose={() => setEnquiryTarget(null)}
-          targetType={enquiryTarget.kind === 'business' ? 'vendor' : enquiryTarget.kind === 'artisan' ? 'product' : enquiryTarget.kind}
+          targetType={
+            enquiryTarget.kind === 'business' || enquiryTarget.kind === 'dining' || enquiryTarget.kind === 'watersports'
+              ? 'vendor'
+              : enquiryTarget.kind === 'artisan'
+              ? 'product'
+              : enquiryTarget.kind
+          }
           targetId={enquiryTarget.sourceId}
           targetName={enquiryTarget.name}
         />

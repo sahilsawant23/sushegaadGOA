@@ -17,7 +17,7 @@ interface AuthAction {
 const AuthContext = createContext<{
   state: AuthState;
   signUp: (email: string, password: string, fullName: string) => Promise<void>;
-  signIn: (email: string, password: string) => Promise<any>;
+  signIn: (email: string, password: string, expectedRole?: 'user' | 'vendor' | 'guide' | 'rental') => Promise<any>;
   adminSignIn: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -133,25 +133,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
-  const signIn = async (email: string, password: string) => {
+  const signIn = async (email: string, password: string, expectedRole?: 'user' | 'vendor' | 'guide' | 'rental') => {
     dispatch({ type: 'SET_LOADING', payload: true });
     try {
       const res = await fetch(`${API_BASE_URL}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(expectedRole ? { expectedRole } : {}) }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || 'Login failed');
       }
       localStorage.setItem('token', data.token);
+      localStorage.removeItem('vendor_active_session');
       dispatch({ type: 'SET_USER', payload: { email } });
 
       const userProfile = await fetchUserProfile(data.token);
-      if (userProfile?.role !== 'vendor') {
-        localStorage.removeItem('vendor_active_session');
-      }
       toast.success(`Welcome ${userProfile.full_name}!`);
       return userProfile;
     } catch (error: any) {

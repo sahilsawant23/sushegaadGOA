@@ -7,13 +7,18 @@ if (!process.env.DB_HOST) {
     dotenv.config();
 }
 
+const useSsl =
+    process.env.DB_SSL === 'true' ||
+    String(process.env.DB_PORT || '') === '4000' ||
+    /tidbcloud\.com|aivencloud\.com/i.test(process.env.DB_HOST || '');
+
 const dbConfig = {
     host: process.env.DB_HOST || 'localhost',
     user: process.env.DB_USER || 'root',
     password: process.env.DB_PASSWORD || '',
     database: process.env.DB_NAME || 'goa_db',
     port: parseInt(process.env.DB_PORT || '3306', 10),
-    ssl: process.env.DB_SSL === 'true'
+    ssl: useSsl
         ? { rejectUnauthorized: false }
         : undefined,
     waitForConnections: true,

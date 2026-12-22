@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { VendorListing } from '../types';
 import {
   Store, DollarSign, Calendar, TrendingUp, Clock, ToggleLeft, ToggleRight,
-  Plus, X, Power, Utensils, Sparkles, Menu, CheckCircle, Compass, ShieldAlert, User,
+  Plus, X, Power, Utensils, Menu, CheckCircle, Compass, ShieldAlert, User,
   MessageSquare, Edit3, Package, Upload
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -89,7 +89,9 @@ const VendorPortal: React.FC = () => {
             activeBookings: Number(v.active_bookings || v.activeBookings || 0),
             revenueThisMonth: Number(v.revenue_this_month || v.revenueThisMonth || 0),
             rating: Number(v.rating || 5.0),
-            status: (v.status || 'Pending Review') as VendorListing['status']
+            status: (v.status || 'Pending Review') as VendorListing['status'],
+            verificationTier: v.verification_tier || 'Pending Verification',
+            rejectionReason: v.rejection_reason || ''
           }));
         setListings(serverListings);
         setProducts(Array.isArray(data.products) ? data.products : []);
@@ -136,7 +138,7 @@ const VendorPortal: React.FC = () => {
   }, [state.isLoading, state.isAuthenticated, state.profile?.role]);
 
   const partnerDisplayName =
-    state.profile?.full_name || 'Goa Beach Shack & Dining Partner';
+    state.profile?.full_name || 'Local Business Partner';
 
   const toggleStatus = async (item: VendorListing) => {
     if (item.status === 'Pending Review') {
@@ -242,9 +244,13 @@ const VendorPortal: React.FC = () => {
   const handleSaveEditListing = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingListing) return;
+    const isResubmit = editingListing.status === 'Rejected';
     try {
       const token = localStorage.getItem('token');
-      const res = await fetch(`${API_BASE_URL}/vendors/listings/${editingListing.id}`, {
+      const endpoint = isResubmit
+        ? `${API_BASE_URL}/vendors/listings/${editingListing.id}/resubmit`
+        : `${API_BASE_URL}/vendors/listings/${editingListing.id}`;
+      const res = await fetch(endpoint, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -261,7 +267,11 @@ const VendorPortal: React.FC = () => {
         })
       });
       if (res.ok) {
-        toast.success('Updated listing details!');
+        toast.success(
+          isResubmit
+            ? 'Fixes saved & resubmitted for Administrator review!'
+            : 'Updated listing details!'
+        );
         setEditingListing(null);
         fetchRealtimeSummary(true);
       } else {
@@ -385,11 +395,32 @@ const VendorPortal: React.FC = () => {
 
   const activeCount = listings.filter((l) => l.status === 'Active').length;
   const pendingCount = listings.filter((l) => l.status === 'Pending Review').length;
+  const isPendingVerification = listings.length > 0 && activeCount === 0;
+
+  const listingTypesText = listings.map((l) => String(l.type || '').toLowerCase()).join(' | ');
+  const hasArtisan = listingTypesText.includes('artisan') || listingTypesText.includes('handicraft') || products.length > 0;
+  const hasDiningOrShack =
+    listings.length === 0 ||
+    listingTypesText.includes('shack') ||
+    listingTypesText.includes('restaurant') ||
+    listingTypesText.includes('dining') ||
+    listingTypesText.includes('club') ||
+    orders.length > 0;
+  const hasHomestay = listingTypesText.includes('homestay');
+  const hasExperienceOrFarm = listingTypesText.includes('farm') || listingTypesText.includes('experience') || listingTypesText.includes('water');
+
+  const listingTabLabel = hasHomestay && !hasDiningOrShack
+    ? 'My Homestays'
+    : hasArtisan && !hasDiningOrShack
+      ? 'Artisan Studio Profile'
+      : hasExperienceOrFarm && !hasDiningOrShack
+        ? 'My Experiences'
+        : 'Business Listings';
 
   if (state.isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 text-slate-600 dark:text-slate-300 font-medium">
-        Loading Shack &amp; Restaurant Hub...
+        Loading Local Business Dashboard...
       </div>
     );
   }
@@ -399,8 +430,8 @@ const VendorPortal: React.FC = () => {
       <div className="min-h-screen flex items-center justify-center bg-gray-50 dark:bg-gray-900 p-6 text-center">
         <div className="bg-white dark:bg-slate-800 p-8 rounded-2xl shadow-lg max-w-md w-full border border-slate-200 dark:border-slate-700 space-y-4">
           <ShieldAlert className="h-12 w-12 text-rose-500 mx-auto" />
-          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Shack &amp; Restaurant Access Only</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-300">Please sign in with a valid Shack / Restaurant Partner account.</p>
+          <h2 className="text-xl font-bold text-slate-900 dark:text-white">Local Business Partner Access Only</h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300">Please sign in with a valid Local Business Partner account.</p>
           <button onClick={() => navigate('/login')} className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-xl transition">
             Go to Login
           </button>
@@ -411,11 +442,11 @@ const VendorPortal: React.FC = () => {
 
   const menuItems = [
     { id: 'overview' as const, icon: Clock, label: 'Overview' },
-    { id: 'listings' as const, icon: Store, label: 'Venues & Homestays' },
+    { id: 'listings' as const, icon: Store, label: listingTabLabel },
     { id: 'enquiries' as const, icon: MessageSquare, label: 'Customer Enquiries' },
-    { id: 'products' as const, icon: Package, label: 'Marketplace Products' },
-    { id: 'bookings' as const, icon: Utensils, label: 'Dining Reservations' },
-    { id: 'payouts' as const, icon: DollarSign, label: 'Payouts & Revenue' }
+    ...(hasArtisan ? [{ id: 'products' as const, icon: Package, label: 'Products & Orders' }] : []),
+    ...(hasDiningOrShack ? [{ id: 'bookings' as const, icon: Utensils, label: 'Dining Reservations' }] : []),
+    ...(hasDiningOrShack ? [{ id: 'payouts' as const, icon: DollarSign, label: 'Revenue Summary' }] : [])
   ];
 
   const activeMenuLabel = menuItems.find((m) => m.id === activeTab)?.label || 'Overview';
@@ -428,27 +459,25 @@ const VendorPortal: React.FC = () => {
           setActiveTab(id);
           setMenuOpen(false);
         }}
-        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${isSelected
-          ? 'bg-blue-600 text-white shadow-sm'
-          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+        className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 ${isSelected
+          ? 'bg-orange-600 text-white shadow-sm'
+          : 'text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-stone-200 dark:border-slate-700 hover:border-orange-400 hover:text-orange-700 dark:hover:text-orange-300'
           }`}
       >
-        <span className="flex items-center space-x-3">
-          <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
-          <span>{label}</span>
-        </span>
+        <Icon size={16} className={isSelected ? 'text-white' : 'text-orange-500 dark:text-orange-400'} />
+        <span>{label}</span>
         {id === 'listings' && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'}`}>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-orange-50 dark:bg-orange-950/60 text-orange-700 dark:text-orange-300'}`}>
             {listings.length}
           </span>
         )}
         {id === 'bookings' && totalOrders > 0 && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
             {totalOrders}
           </span>
         )}
         {id === 'enquiries' && enquiries.length > 0 && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'}`}>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300'}`}>
             {enquiries.length}
           </span>
         )}
@@ -457,142 +486,122 @@ const VendorPortal: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-stone-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-        {/* Mobile Tab Switcher */}
-        <div className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center space-x-3">
-            <div className="h-10 w-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-bold text-base">
-              <Utensils size={18} />
+        {/* Warm Konkan Terracotta Studio Header */}
+        <header className="rounded-2xl bg-gradient-to-r from-orange-700 via-amber-700 to-rose-700 text-white p-5 sm:p-6 shadow-md border border-orange-500/30">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-12 w-12 rounded-2xl bg-white/20 border border-white/50 text-white flex items-center justify-center shrink-0">
+                <Store size={22} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-extrabold text-white text-lg sm:text-xl truncate" title={partnerDisplayName}>
+                    {partnerDisplayName}
+                  </h1>
+                  <span className="text-[11px] bg-white/20 text-amber-50 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    Local Business Partner
+                  </span>
+                </div>
+                <p className="text-xs text-amber-100 mt-1">
+                  Studio Section: <span className="font-bold text-white">{activeMenuLabel}</span> • Manage listings, tourist enquiries, and Goan offerings
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-bold text-slate-900 dark:text-white text-sm">{partnerDisplayName}</h1>
-              <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{activeMenuLabel}</p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/discover"
+                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/25 transition"
+              >
+                <Compass size={15} />
+                <span>Discover Local Goa</span>
+              </Link>
+              <button
+                onClick={() => setIsAddModalOpen(true)}
+                className="inline-flex items-center gap-1.5 bg-white text-orange-700 hover:bg-orange-50 text-xs font-bold px-4 py-2 rounded-xl transition shadow-sm"
+              >
+                <Plus size={15} />
+                <span>Add Business Listing</span>
+              </button>
+              <button
+                onClick={() => { signOut(); navigate('/login'); }}
+                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 text-rose-100 border border-rose-300/30 text-xs font-bold transition"
+              >
+                <Power size={15} />
+                <span>Sign Out</span>
+              </button>
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="lg:hidden p-2 rounded-xl bg-white/15 text-white hover:bg-white/25 transition"
+                aria-label="Toggle business menu"
+              >
+                {menuOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
             </div>
           </div>
-          <button
-            onClick={() => setMenuOpen(!menuOpen)}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-600 transition-colors"
-            aria-label="Toggle shack menu"
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
+        </header>
 
+        {/* Mobile Drawer */}
         <AnimatePresence>
           {menuOpen && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md"
+              className="lg:hidden bg-white dark:bg-slate-800 rounded-2xl border border-stone-200 dark:border-slate-700 overflow-hidden shadow-md p-3 flex flex-wrap gap-2"
             >
-              <nav className="p-3 space-y-1">
-                {menuItems.map((item) => (
-                  <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-                ))}
-                <hr className="my-2 border-slate-200 dark:border-slate-700" />
-                <button
-                  onClick={() => { signOut(); navigate('/login'); }}
-                  className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                >
-                  <Power size={18} />
-                  <span>Sign Out</span>
-                </button>
-              </nav>
+              {menuItems.map((item) => (
+                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Desktop Sidebar Card */}
-          <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center space-x-3.5">
-              <div className="h-12 w-12 rounded-full bg-white/20 border-2 border-white/60 text-white flex items-center justify-center font-bold shrink-0">
-                <Utensils size={20} />
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-bold text-white truncate text-base leading-tight" title={partnerDisplayName}>
-                  {partnerDisplayName}
-                </h2>
-                <span className="inline-block mt-1 text-[11px] bg-white/20 text-blue-50 px-2 py-0.5 rounded-full font-semibold tracking-wide">
-                  Shack &amp; Restaurant Hub
-                </span>
-              </div>
+        {/* Horizontal Studio Mode Bar */}
+        <nav className="hidden lg:flex flex-wrap items-center gap-2.5 bg-white/90 dark:bg-slate-900 rounded-2xl border border-stone-200 dark:border-slate-800 p-3 shadow-sm">
+          {menuItems.map((item) => (
+            <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+          ))}
+        </nav>
+
+        {/* Main Full-Width Studio Content */}
+        <div className="w-full space-y-6">
+          {isPendingVerification && (
+            <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 rounded-2xl p-4 text-xs text-amber-900 dark:text-amber-200 flex items-center justify-between gap-3">
+              <span>
+                <strong>Application Awaiting Administrator Approval:</strong> Your business submission is currently under review. Public availability toggling and Marketplace publishing unlock once an Administrator approves your profile.
+              </span>
             </div>
+          )}
 
-            <nav className="p-3 space-y-1.5">
-              {menuItems.map((item) => (
-                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-              ))}
-            </nav>
-
-            <div className="p-3 border-t border-slate-200 dark:border-slate-700 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
-              <Link
-                to="/culinary-experiences"
-                className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
+          <AnimatePresence mode="wait">
+            {activeTab === 'overview' && (
+              <motion.div
+                key="overview"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.25 }}
+                className="space-y-6"
               >
-                <Compass size={15} className="text-blue-600 dark:text-blue-400" />
-                <span>Public Dining &amp; Shacks</span>
-              </Link>
-              <button
-                onClick={() => { signOut(); navigate('/login'); }}
-                className="w-full flex items-center justify-center space-x-2 py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-              >
-                <Power size={15} />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </aside>
-
-          {/* Main Content Area */}
-          <div className="lg:col-span-9 space-y-6">
-            {/* Section Header Card */}
-            <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 px-6 py-4 shadow-sm">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>{activeMenuLabel}</span>
-                  <Sparkles size={18} className="text-blue-600 dark:text-blue-400" />
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Real-time Beach Shack &amp; Restaurant management synced directly with TiDB and Admin approvals.
-                </p>
-              </div>
-              <button
-                onClick={() => setIsAddModalOpen(true)}
-                className="inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-sm"
-              >
-                <Plus size={16} />
-                <span>Add Shack / Restaurant</span>
-              </button>
-            </div>
-
-            <AnimatePresence mode="wait">
-              {activeTab === 'overview' && (
-                <motion.div
-                  key="overview"
-                  initial={{ opacity: 0, y: 15 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -15 }}
-                  transition={{ duration: 0.25 }}
-                  className="space-y-6"
-                >
-                  {/* Partner Welcome Hero Banner */}
-                  <div className="relative overflow-hidden rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 text-white shadow-md border border-blue-500/20">
-                    <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 opacity-15 pointer-events-none">
-                      <Utensils size={200} />
-                    </div>
-                    <div className="relative z-10 flex flex-col justify-between space-y-4">
-                      <div>
-                        <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 text-blue-50 px-3 py-1 rounded-full mb-3">
-                          Live Shack &amp; Dining Operations
-                        </span>
-                        <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight leading-tight text-white">
+                {/* Partner Welcome Hero Banner */}
+                <div className="relative overflow-hidden rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-orange-700 via-amber-600 to-rose-600 text-white shadow-md border border-orange-500/20">
+                  <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 opacity-15 pointer-events-none">
+                    <Utensils size={200} />
+                  </div>
+                  <div className="relative z-10 flex flex-col justify-between space-y-4">
+                    <div>
+                      <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 text-amber-50 px-3 py-1 rounded-full mb-3">
+                        Local Business Partner Studio
+                      </span>
+                      <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight leading-tight text-white">
                           Hello, {partnerDisplayName}!
                         </h2>
                         <p className="text-blue-50 text-sm mt-2 max-w-2xl leading-relaxed">
-                          Submit your beach shacks or restaurants for Admin approval. As soon as Admin approves, they go live on the public website automatically.
+                          Manage your local Goan business profile, track Admin verification status, and respond directly to tourist enquiries.
                         </p>
                       </div>
                       <div className="flex flex-wrap gap-3 pt-1">
@@ -600,20 +609,22 @@ const VendorPortal: React.FC = () => {
                           onClick={() => setIsAddModalOpen(true)}
                           className="px-5 py-2.5 bg-white text-blue-700 hover:bg-blue-50 text-xs sm:text-sm font-bold rounded-xl transition shadow-sm"
                         >
-                          + Add Shack or Restaurant
+                          + Add Business Listing
                         </button>
                         <button
                           onClick={() => setActiveTab('listings')}
                           className="px-5 py-2.5 bg-blue-900/35 hover:bg-blue-900/55 text-white text-xs sm:text-sm font-bold rounded-xl transition border border-white/30"
                         >
-                          My Venues ({activeCount} Live / {pendingCount} Pending)
+                          {listingTabLabel} ({activeCount} Live / {pendingCount} Pending)
                         </button>
-                        <button
-                          onClick={() => setActiveTab('bookings')}
-                          className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl transition shadow-sm"
-                        >
-                          Dining Orders ({totalOrders})
-                        </button>
+                        {hasDiningOrShack && (
+                          <button
+                            onClick={() => setActiveTab('bookings')}
+                            className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold rounded-xl transition shadow-sm"
+                          >
+                            Dining Reservations ({totalOrders})
+                          </button>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -655,44 +666,86 @@ const VendorPortal: React.FC = () => {
                   <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
                     <div className="flex items-center justify-between">
                       <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                        Registered Shacks &amp; Restaurants (Real-Time Status)
+                        Submitted Applications &amp; Verification Status
                       </h3>
                       <button
                         onClick={() => setActiveTab('listings')}
                         className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline"
                       >
-                        View All →
+                        Manage All →
                       </button>
                     </div>
                     {loadingData ? (
                       <p className="text-sm text-slate-500 py-4 text-center">Loading live listings...</p>
                     ) : listings.length === 0 ? (
-                      <p className="text-sm text-slate-500 py-6 text-center">No shacks or restaurants submitted yet. Click &ldquo;+ Add Shack or Restaurant&rdquo; to publish one.</p>
+                      <p className="text-sm text-slate-500 py-6 text-center">No business listings submitted yet. Click &ldquo;+ Add Shack / Restaurant&rdquo; or use Partner Onboarding to submit one.</p>
                     ) : (
                       <div className="space-y-3">
-                        {listings.slice(0, 4).map((item) => (
-                          <div
-                            key={item.id}
-                            className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60"
-                          >
-                            <div>
-                              <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
-                                {item.type} • {item.location}
-                              </span>
-                              <h4 className="font-bold text-slate-900 dark:text-white text-sm mt-0.5">{item.title}</h4>
-                            </div>
-                            <span
-                              className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${item.status === 'Active'
-                                ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                                : item.status === 'Pending Review'
-                                  ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
-                                }`}
+                        {listings.slice(0, 5).map((item) => {
+                          const tLower = String(item.type || '').toLowerCase();
+                          const liveUrl = tLower.includes('homestay')
+                            ? '/homestays'
+                            : tLower.includes('artisan')
+                              ? '/marketplace'
+                              : tLower.includes('farm') || tLower.includes('experience') || tLower.includes('water')
+                                ? '/experiences'
+                                : tLower.includes('shack') || tLower.includes('restaurant') || tLower.includes('dining')
+                                  ? '/culinary-experiences'
+                                  : '/discover';
+                          return (
+                            <div
+                              key={item.id}
+                              className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-700/60 space-y-2"
                             >
-                              {item.status === 'Active' ? 'Approved & Live' : item.status}
-                            </span>
-                          </div>
-                        ))}
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div>
+                                  <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider">
+                                    {item.type} • {item.taluka || item.location}
+                                  </span>
+                                  <h4 className="font-bold text-slate-900 dark:text-white text-sm mt-0.5">{item.title}</h4>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span
+                                    className={`text-[11px] font-bold px-2.5 py-1 rounded-full ${item.status === 'Active'
+                                        ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
+                                        : item.status === 'Rejected'
+                                          ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                          : 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                      }`}
+                                  >
+                                    {item.status === 'Active'
+                                      ? `Verified & Live (${item.verificationTier || 'Platform Verified'})`
+                                      : item.status === 'Rejected'
+                                        ? 'Rejected by Admin'
+                                        : 'Application Submitted — Awaiting Admin Approval'}
+                                  </span>
+                                  {item.status === 'Active' && (
+                                    <Link
+                                      to={liveUrl}
+                                      className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
+                                    >
+                                      View Live →
+                                    </Link>
+                                  )}
+                                </div>
+                              </div>
+                              {item.status === 'Rejected' && (
+                                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                                  <p className="text-xs text-rose-600 dark:text-rose-400">
+                                    <strong>Rejection Review Note:</strong> {item.rejectionReason || 'Please review your listing details and resubmit.'}
+                                  </p>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingListing({ ...item })}
+                                    className="px-3 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition"
+                                  >
+                                    Fix &amp; Resubmit for Review
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -741,36 +794,56 @@ const VendorPortal: React.FC = () => {
                             </h3>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
                               {item.status === 'Active'
-                                ? 'Live on website — customers can reserve & pay right now.'
+                                ? 'Accepted & Live on website — tourists can view and contact right now.'
                                 : item.status === 'Pending Review'
-                                  ? 'Waiting for Admin approval before showing on the website.'
-                                  : 'Temporarily paused from public listings.'}
+                                  ? 'Submitted — Waiting for Administrator approval before showing on the website.'
+                                  : item.status === 'Rejected'
+                                    ? `Rejected: ${item.rejectionReason || 'Needs corrections before approval.'}`
+                                    : 'Temporarily paused from public listings.'}
                             </p>
                           </div>
                         </div>
 
-                        <div className="flex items-center space-x-3">
+                        <div className="flex flex-wrap items-center gap-2.5">
                           <span
                             className={`text-xs font-bold px-3 py-1 rounded-full ${item.status === 'Active'
                               ? 'bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300'
-                              : item.status === 'Pending Review'
-                                ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
-                                : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
+                              : item.status === 'Rejected'
+                                ? 'bg-rose-100 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300'
+                                : item.status === 'Pending Review'
+                                  ? 'bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300'
+                                  : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
                               }`}
                           >
-                            {item.status === 'Pending Review' ? 'Pending Admin Approval' : item.status}
+                            {item.status === 'Pending Review'
+                              ? 'Pending Admin Approval'
+                              : item.status === 'Active'
+                              ? 'Accepted & Live'
+                              : item.status === 'Rejected'
+                              ? 'Rejected'
+                              : item.status}
                           </span>
 
-                          <button
-                            type="button"
-                            onClick={() => setEditingListing({ ...item })}
-                            className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600"
-                            title="Edit listing details & photo"
-                          >
-                            <Edit3 className="w-4 h-4" />
-                          </button>
+                          {item.status === 'Rejected' ? (
+                            <button
+                              type="button"
+                              onClick={() => setEditingListing({ ...item })}
+                              className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition"
+                            >
+                              Fix &amp; Resubmit
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setEditingListing({ ...item })}
+                              className="p-2 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:text-blue-600"
+                              title="Edit listing details & photo"
+                            >
+                              <Edit3 className="w-4 h-4" />
+                            </button>
+                          )}
 
-                          {item.status !== 'Pending Review' && (
+                          {(item.status === 'Active' || item.status === 'Seasonal Pause') && (
                             <button
                               onClick={() => toggleStatus(item)}
                               className="p-2 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition"
@@ -850,10 +923,11 @@ const VendorPortal: React.FC = () => {
                     <p className="text-xs text-slate-600 dark:text-slate-300">List authentic handicrafts, spices, cashews, or baked goods directly on the Goan Marketplace.</p>
                     <button
                       type="button"
+                      disabled={isPendingVerification}
                       onClick={() => setIsProductModalOpen(true)}
-                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold shrink-0"
+                      className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold shrink-0"
                     >
-                      + Add Craft / Food Product
+                      {isPendingVerification ? 'Verification Required' : '+ Add Craft / Food Product'}
                     </button>
                   </div>
                   {products.length === 0 ? (
@@ -988,7 +1062,7 @@ const VendorPortal: React.FC = () => {
                   className="bg-white dark:bg-slate-800 rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4"
                 >
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
-                    Live Shack &amp; Restaurant Payout Summary
+                    Local Business Revenue Summary
                   </h3>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
@@ -1003,7 +1077,6 @@ const VendorPortal: React.FC = () => {
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
         </div>
 
         {/* Add Shack / Restaurant Modal */}
@@ -1018,16 +1091,16 @@ const VendorPortal: React.FC = () => {
               </button>
 
               <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-4">
-                Submit Beach Shack or Restaurant
+                Submit Local Business Listing
               </h3>
 
               <form onSubmit={handleAddListing} className="space-y-4">
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Venue Name / Shack Title *</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Business Name / Title *</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. Brittos Baga Beach / Thalassa Sunset Grill"
+                    placeholder="e.g. Chorao Heritage Homestay / Brittos Shack"
                     value={newTitle}
                     onChange={(e) => setNewTitle(e.target.value)}
                     className="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm outline-none focus:ring-2 focus:ring-blue-500"
@@ -1035,16 +1108,18 @@ const VendorPortal: React.FC = () => {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Venue Type *</label>
+                  <label className="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Business Category *</label>
                   <select
                     value={newType}
                     onChange={(e) => setNewType(e.target.value)}
                     className="w-full px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white text-sm outline-none focus:ring-2 focus:ring-blue-500"
                   >
                     <option value="Beach Shack">Beach Shack</option>
-                    <option value="Goan Restaurant / Cafe">Goan Restaurant / Cafe</option>
-                    <option value="Beach Club & Sunbeds">Beach Club &amp; Sunbeds</option>
-                    <option value="Water Sports & Beach Deck">Water Sports &amp; Beach Deck</option>
+                    <option value="Restaurant & Dining">Local Eatery / Bakery / Restaurant</option>
+                    <option value="Goan Homestay">Goan Homestay</option>
+                    <option value="Goan Artisan & Handicrafts">Goan Artisan / SHG</option>
+                    <option value="Agro & Spice Farm Experience">Farm &amp; Village Host</option>
+                    <option value="Water Sports Operator">Water Sports Operator</option>
                   </select>
                 </div>
 
@@ -1197,7 +1272,7 @@ const VendorPortal: React.FC = () => {
                   />
                 </label>
                 <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-2.5 rounded-xl text-sm">
-                  Save Changes
+                  {editingListing.status === 'Rejected' ? 'Save Fixes & Resubmit for Admin Review' : 'Save Changes'}
                 </button>
               </form>
             </div>

@@ -22,7 +22,14 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 
-type RoleOption = 'traveler' | 'guide' | 'vendor' | 'rental';
+type RoleOption = 'traveler' | 'vendor' | 'guide' | 'rental';
+
+const ROLE_TO_BACKEND: Record<RoleOption, 'user' | 'vendor' | 'guide' | 'rental'> = {
+  traveler: 'user',
+  vendor: 'vendor',
+  guide: 'guide',
+  rental: 'rental'
+};
 
 const Login: React.FC = () => {
   const navigate = useNavigate();
@@ -31,6 +38,8 @@ const Login: React.FC = () => {
 
   const [showPassword, setShowPassword] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleOption>('traveler');
+  const [isAdminLogin, setIsAdminLogin] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -69,31 +78,31 @@ const Login: React.FC = () => {
     }
   ];
 
-  // Role Configurations (Public options)
+  // Four public role portals aligned cleanly with backend roles
   const roleConfigs = {
     traveler: {
-      label: "Traveler",
+      label: 'Tourist',
       icon: Compass,
-      subtitle: "Book tours & plan trips",
-      email: "demo@goa.com"
-    },
-    guide: {
-      label: "Local Guide",
-      icon: UserCheck,
-      subtitle: "Host tours & walks",
-      email: "guide@goa.com"
+      subtitle: 'Explore & book Goa',
+      email: 'demo@goa.com'
     },
     vendor: {
-      label: "Shack / Dining",
+      label: 'Local Business Partner',
       icon: Store,
-      subtitle: "Shacks & restaurants",
-      email: "vendor@shackgoa.com"
+      subtitle: 'Shacks, stays, artisans & farms',
+      email: 'vendor@shackgoa.com'
+    },
+    guide: {
+      label: 'Local Guide',
+      icon: UserCheck,
+      subtitle: 'Host tours & walks',
+      email: 'guide@goa.com'
     },
     rental: {
-      label: "Car Rentals",
+      label: 'Rental Partner',
       icon: Bike,
-      subtitle: "Cars & bike fleet",
-      email: "rental@goa.com"
+      subtitle: 'Cars & bike fleet',
+      email: 'rental@goa.com'
     }
   };
 
@@ -107,9 +116,16 @@ const Login: React.FC = () => {
 
   const handleRoleSelect = (role: RoleOption) => {
     setSelectedRole(role);
+    setIsAdminLogin(false);
+    setLoginError(null);
   };
 
   const fillDemoCredentials = () => {
+    setLoginError(null);
+    if (isAdminLogin) {
+      setFormData({ email: 'admin@sushegaadgoa.com', password: '' });
+      return;
+    }
     setFormData({
       email: roleConfigs[selectedRole].email,
       password: 'password123'
@@ -118,46 +134,34 @@ const Login: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoginError(null);
     try {
-      let profile;
-      try {
-        profile = await signIn(formData.email, formData.password);
-      } catch (err) {
-        // Fallback: Check if credentials belong to admin endpoint
-        try {
-          await adminSignIn(formData.email, formData.password);
-          navigate('/admin/dashboard', { replace: true });
-          return;
-        } catch (adminErr) {
-          throw err;
-        }
+      if (isAdminLogin) {
+        await adminSignIn(formData.email, formData.password);
+        navigate('/admin/dashboard', { replace: true });
+        return;
       }
 
-      if (profile && (profile.role === 'admin' || profile.isAdmin)) {
-        navigate('/admin/dashboard', { replace: true });
-      } else if (profile && profile.role === 'guide') {
+      const expectedBackendRole = ROLE_TO_BACKEND[selectedRole];
+      const profile = await signIn(formData.email, formData.password, expectedBackendRole);
+      const actualRole = profile?.role;
+
+      if (actualRole !== expectedBackendRole) {
+        setLoginError(`Role mismatch: your account belongs to "${actualRole || 'unknown'}". Please switch to the matching account portal.`);
+        return;
+      }
+
+      if (actualRole === 'guide') {
         navigate('/guide/dashboard', { replace: true });
-      } else if (
-        selectedRole === 'rental' ||
-        (profile && profile.role === 'rental') ||
-        formData.email.toLowerCase().includes('rental')
-      ) {
+      } else if (actualRole === 'rental') {
         navigate('/rental/dashboard', { replace: true });
-      } else if (selectedRole === 'vendor' || (profile && (profile.role === 'vendor' || profile.role === 'shack_owner'))) {
-        if (!localStorage.getItem('vendor_active_session')) {
-          localStorage.setItem('vendor_active_session', JSON.stringify({
-            role: 'vendor',
-            businessName: profile?.full_name || 'Goa Beach Shack & Dining Partner',
-            businessCategory: 'Beach Shack & Restaurant',
-            email: formData.email
-          }));
-        }
+      } else if (actualRole === 'vendor') {
         navigate('/shack/dashboard', { replace: true });
       } else {
         navigate(returnTo, { replace: true });
       }
-    } catch (error) {
-      // Toast message handled in Auth Context
+    } catch (error: any) {
+      setLoginError(error?.message || 'Sign in failed. Please check your credentials and portal choice.');
     }
   };
 
@@ -224,48 +228,72 @@ const Login: React.FC = () => {
             <div className="mt-6">
               <div className="flex items-center justify-between mb-2">
                 <label className="text-xs font-bold text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                  Select Account Type
+                  {isAdminLogin ? 'Administrator Portal' : 'Select Account Type'}
                 </label>
-                <button
-                  type="button"
-                  onClick={fillDemoCredentials}
-                  className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  Autofill Demo Login
-                </button>
+                {!isAdminLogin && (
+                  <button
+                    type="button"
+                    onClick={fillDemoCredentials}
+                    className="text-[11px] text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Autofill Demo Login
+                  </button>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                {(Object.keys(roleConfigs) as RoleOption[]).map((role) => {
-                  const Icon = roleConfigs[role].icon;
-                  const isSelected = selectedRole === role;
-                  return (
-                    <button
-                      key={role}
-                      type="button"
-                      onClick={() => handleRoleSelect(role)}
-                      className={`relative p-2.5 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between ${isSelected
-                        ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-500/20'
-                        : 'bg-gray-50/80 dark:bg-gray-700/50 border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-400 dark:hover:border-blue-500'
-                        }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <Icon className={`h-4 w-4 ${isSelected ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
-                        {isSelected && (
-                          <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
-                        )}
-                      </div>
-                      <div className="mt-2">
-                        <div className="text-xs font-bold leading-tight">{roleConfigs[role].label}</div>
-                        <div className={`text-[10px] truncate ${isSelected ? 'text-blue-100' : 'text-gray-500 dark:text-gray-400'}`}>
-                          {roleConfigs[role].subtitle}
+              {isAdminLogin ? (
+                <div className="p-3.5 rounded-xl bg-slate-900 text-white flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-bold">Administrator Authentication</div>
+                    <div className="text-[11px] text-slate-300">Platform moderation, verification &amp; oversight only</div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => { setIsAdminLogin(false); setLoginError(null); }}
+                    className="text-xs font-semibold text-blue-300 hover:underline shrink-0"
+                  >
+                    Back to Member Login
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                  {(Object.keys(roleConfigs) as RoleOption[]).map((role) => {
+                    const Icon = roleConfigs[role].icon;
+                    const isSelected = selectedRole === role;
+                    return (
+                      <button
+                        key={role}
+                        type="button"
+                        onClick={() => handleRoleSelect(role)}
+                        className={`relative p-2.5 rounded-xl border text-left transition-all duration-200 flex flex-col justify-between ${isSelected
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-md shadow-blue-500/20'
+                          : 'bg-gray-50/80 dark:bg-gray-700/50 border-gray-200 dark:border-gray-600 text-gray-700 dark:text-gray-300 hover:border-blue-400 dark:hover:border-blue-500'
+                          }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <Icon className={`h-4 w-4 ${isSelected ? 'text-white' : 'text-blue-600 dark:text-blue-400'}`} />
+                          {isSelected && (
+                            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+                          )}
                         </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div className="mt-2">
+                          <div className="text-xs font-bold leading-tight">{roleConfigs[role].label}</div>
+                          <div className={`text-[10px] truncate ${isSelected ? 'text-blue-100' : 'text-gray-500 dark:text-gray-400'}`}>
+                            {roleConfigs[role].subtitle}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {loginError && (
+                <div role="alert" className="mt-3 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  {loginError}
+                </div>
+              )}
             </div>
 
             {/* Form */}
@@ -416,10 +444,19 @@ const Login: React.FC = () => {
             </Link>
           </p>
           <p className="text-xs text-gray-600 dark:text-gray-400">
-            Are you a Shack or Restaurant Owner?{' '}
+            Own a Local Goan Business or Fleet?{' '}
             <Link to="/vendor/register" className="font-bold text-emerald-600 dark:text-emerald-400 hover:underline">
               Partner with us
             </Link>
+          </p>
+          <p className="pt-1">
+            <button
+              type="button"
+              onClick={() => { setIsAdminLogin(true); setLoginError(null); setFormData({ email: '', password: '' }); }}
+              className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-white underline"
+            >
+              Administrator Sign-In
+            </button>
           </p>
         </div>
       </div>

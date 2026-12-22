@@ -20,6 +20,7 @@ interface ExtendedProduct extends ArtisanProduct {
 const Marketplace: React.FC = () => {
   const { state: authState } = useAuth();
   const [products, setProducts] = useState<ExtendedProduct[]>(ARTISAN_PRODUCTS);
+  const [approvedArtisans, setApprovedArtisans] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedTaluka, setSelectedTaluka] = useState<string>('All');
   const [womenLedOnly, setWomenLedOnly] = useState<boolean>(false);
@@ -48,7 +49,7 @@ const Marketplace: React.FC = () => {
   useEffect(() => {
     try {
       localStorage.setItem('goa_marketplace_cart', JSON.stringify(cart));
-    } catch {}
+    } catch { }
   }, [cart]);
 
   useEffect(() => {
@@ -64,7 +65,21 @@ const Marketplace: React.FC = () => {
   useEffect(() => {
     const fetchLiveProducts = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/marketplace/products`);
+        const [res, vendorRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/marketplace/products`),
+          fetch(`${API_BASE_URL}/vendors/listings?status=Active`)
+        ]);
+        if (vendorRes.ok) {
+          const vRows = await vendorRes.json();
+          if (Array.isArray(vRows)) {
+            setApprovedArtisans(
+              vRows.filter((v: any) => {
+                const t = String(v.type || '').toLowerCase();
+                return t.includes('artisan') || t.includes('handicraft') || t.includes('shg') || t.includes('potter') || t.includes('weaver');
+              })
+            );
+          }
+        }
         if (res.ok) {
           const rows = await res.json();
           if (Array.isArray(rows) && rows.length > 0) {
@@ -105,9 +120,9 @@ const Marketplace: React.FC = () => {
       String(item.taluka || item.location || '').toLowerCase().includes(selectedTaluka.toLowerCase());
     const matchesWomen = !womenLedOnly || Boolean(item.womenLed) || item.story.toLowerCase().includes('women');
     const matchesSearch = item.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          item.artisanName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          item.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
-                          (item.originVillage || '').toLowerCase().includes(searchQuery.toLowerCase());
+      item.artisanName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      item.location.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (item.originVillage || '').toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCat && matchesTaluka && matchesWomen && matchesSearch;
   });
 
@@ -266,7 +281,7 @@ const Marketplace: React.FC = () => {
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 py-10 transition-colors">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        
+
         {/* Header Hero */}
         <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-amber-600 via-orange-600 to-amber-700 text-white p-8 md:p-12 mb-10 shadow-xl">
           <div className="relative z-10 max-w-2xl">
@@ -310,11 +325,10 @@ const Marketplace: React.FC = () => {
                 <button
                   key={cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-4 py-2.5 rounded-2xl text-sm font-semibold whitespace-nowrap transition-all ${
-                    selectedCategory === cat
-                      ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
-                      : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
-                  }`}
+                  className={`px-4 py-2.5 rounded-2xl text-sm font-semibold whitespace-nowrap transition-all ${selectedCategory === cat
+                    ? 'bg-amber-600 text-white shadow-md shadow-amber-600/20'
+                    : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-800'
+                    }`}
                 >
                   {cat}
                 </button>
@@ -350,24 +364,88 @@ const Marketplace: React.FC = () => {
             <button
               type="button"
               onClick={() => setWomenLedOnly(!womenLedOnly)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition ${
-                womenLedOnly
-                  ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
-                  : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-purple-400'
-              }`}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition ${womenLedOnly
+                ? 'bg-purple-600 text-white border-purple-600 shadow-sm'
+                : 'bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-purple-400'
+                }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
               <span>Women-Led &amp; SHG Collectives Only</span>
             </button>
 
-            <Link
-              to="/vendor/register"
-              className="ml-auto text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
-            >
-              Are you a Goan artisan or SHG? List your crafts free →
-            </Link>
+            {!authState.isAuthenticated && (
+              <Link
+                to="/vendor/register"
+                className="ml-auto text-xs font-bold text-amber-700 dark:text-amber-400 hover:underline"
+              >
+                Partner With Us (Artisan / SHG) →
+              </Link>
+            )}
           </div>
         </div>
+
+        {/* Verified Local Artisans & SHG Collectives from Partner Onboarding */}
+        {approvedArtisans.length > 0 && (
+          <div className="mb-8 bg-white dark:bg-slate-900 rounded-3xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900 dark:text-white">
+                  Verified Goan Artisan Studios &amp; SHG Collectives
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Approved local weavers, potters, feni makers &amp; women-led SHGs — connect directly for workshops and bulk orders.
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {approvedArtisans.map((art) => (
+                <div key={art.id} className="rounded-2xl border border-slate-200 dark:border-slate-700 p-4 bg-slate-50 dark:bg-slate-800/50 flex flex-col justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        {art.verification_tier || 'Platform Verified'}
+                      </span>
+                      {Boolean(art.women_led) && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-purple-100 text-purple-700 dark:bg-purple-950/60 dark:text-purple-300">
+                          Women-Led / SHG
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">{art.title}</h3>
+                    <p className="text-xs text-slate-500 flex items-center gap-1">
+                      <MapPin className="w-3 h-3 text-amber-500" />
+                      <span>{art.village || art.location}{art.taluka ? `, ${art.taluka}` : ''}</span>
+                    </p>
+                    <p className="text-xs text-slate-600 dark:text-slate-300 line-clamp-2">{art.description || art.type}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEnquiryProduct({
+                        id: String(art.id),
+                        title: art.title,
+                        artisanName: art.owner_name || art.title,
+                        location: art.location || 'Goa',
+                        originVillage: art.village || art.taluka || 'Goa',
+                        price: 0,
+                        rating: Number(art.rating || 4.8),
+                        reviewCount: 0,
+                        category: 'Handicrafts',
+                        ecoCertified: true,
+                        stock: 10,
+                        image: art.image_url || '',
+                        story: art.description || ''
+                      })
+                    }
+                    className="w-full py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition"
+                  >
+                    Enquire Direct with Artisan
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Product Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">

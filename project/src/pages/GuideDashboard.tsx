@@ -284,18 +284,16 @@ const GuideDashboard: React.FC = () => {
         return (
             <button
                 onClick={() => { setActiveTab(id); setMenuOpen(false); }}
-                className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 ${
                     isSelected
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+                        ? 'bg-teal-700 text-white shadow-sm'
+                        : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-emerald-200/70 dark:border-slate-700 hover:border-teal-500 hover:text-teal-700 dark:hover:text-teal-300'
                 }`}
             >
-                <span className="flex items-center space-x-3">
-                    <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
-                    <span>{label}</span>
-                </span>
+                <Icon size={16} className={isSelected ? 'text-white' : 'text-teal-600 dark:text-teal-400'} />
+                <span>{label}</span>
                 {id === 'bookings' && bookings.length > 0 && (
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'}`}>
+                    <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'}`}>
                         {bookings.length}
                     </span>
                 )}
@@ -309,95 +307,82 @@ const GuideDashboard: React.FC = () => {
     };
 
     return (
-        <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+        <div className="min-h-screen bg-emerald-50/40 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-                {/* Mobile Tab Switcher */}
-                <div className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between shadow-sm">
-                    <div className="flex items-center space-x-3">
-                        <div className="h-10 w-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-bold text-base">
-                            {profile.name ? profile.name.charAt(0).toUpperCase() : 'G'}
+                {/* Heritage Forest & Gold Guide Identity Banner */}
+                <header className="rounded-2xl bg-gradient-to-r from-emerald-800 via-teal-700 to-emerald-700 text-white p-5 sm:p-6 shadow-md border border-emerald-600/30">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-4 min-w-0">
+                            <div className="h-12 w-12 rounded-2xl bg-white/20 border-2 border-amber-300/70 text-white flex items-center justify-center font-extrabold text-lg shrink-0">
+                                {profile.name ? profile.name.charAt(0).toUpperCase() : 'G'}
+                            </div>
+                            <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-2">
+                                    <h1 className="font-extrabold text-white text-lg sm:text-xl truncate" title={profile.name}>
+                                        {profile.name || 'Local Guide'}
+                                    </h1>
+                                    <span className="text-[11px] bg-amber-400/25 border border-amber-300/50 text-amber-100 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                                        Local Guide Studio
+                                    </span>
+                                </div>
+                                <p className="text-xs text-emerald-100 mt-1">
+                                    Active View: <span className="font-bold text-white">{activeMenuLabel}</span> • Profile Completion: {profileCompletion}%
+                                </p>
+                            </div>
                         </div>
-                        <div>
-                            <h1 className="font-bold text-slate-900 dark:text-white text-sm">{profile.name || 'Local Guide'}</h1>
-                            <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{activeMenuLabel}</p>
+
+                        <div className="flex flex-wrap items-center gap-2.5">
+                            <button
+                                onClick={() => navigate('/tours')}
+                                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-white/15 hover:bg-white/25 text-xs font-bold text-white border border-white/25 transition"
+                            >
+                                <MapPin size={15} />
+                                <span>Browse Tours</span>
+                            </button>
+                            <button
+                                onClick={async () => { await signOut(); navigate('/login'); }}
+                                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-rose-950/35 hover:bg-rose-950/55 text-rose-100 border border-rose-300/30 text-xs font-bold transition"
+                            >
+                                <Power size={15} />
+                                <span>Sign Out</span>
+                            </button>
+                            <button
+                                onClick={() => setMenuOpen(!menuOpen)}
+                                className="lg:hidden p-2 rounded-xl bg-white/15 text-white hover:bg-white/25 transition"
+                                aria-label="Toggle guide menu"
+                            >
+                                {menuOpen ? <X size={20} /> : <Menu size={20} />}
+                            </button>
                         </div>
                     </div>
-                    <button
-                        onClick={() => setMenuOpen(!menuOpen)}
-                        className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-600 transition-colors"
-                        aria-label="Toggle guide menu"
-                    >
-                        {menuOpen ? <X size={20} /> : <Menu size={20} />}
-                    </button>
-                </div>
+                </header>
 
+                {/* Mobile Guide Navigation Drawer */}
                 <AnimatePresence>
                     {menuOpen && (
                         <motion.div
                             initial={{ opacity: 0, height: 0 }}
                             animate={{ opacity: 1, height: 'auto' }}
                             exit={{ opacity: 0, height: 0 }}
-                            className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md"
+                            className="lg:hidden bg-white dark:bg-slate-800 rounded-2xl border border-emerald-200/70 dark:border-slate-700 overflow-hidden shadow-md p-3 flex flex-wrap gap-2"
                         >
-                            <nav className="p-3 space-y-1">
-                                {menuItems.map((item) => (
-                                    <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-                                ))}
-                                <hr className="my-2 border-slate-200 dark:border-slate-700" />
-                                <button
-                                    onClick={async () => { await signOut(); navigate('/login'); }}
-                                    className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                                >
-                                    <Power size={18} />
-                                    <span>Sign Out</span>
-                                </button>
-                            </nav>
+                            {menuItems.map((item) => (
+                                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+                            ))}
                         </motion.div>
                     )}
                 </AnimatePresence>
 
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                    {/* Desktop Sidebar Card (Matching User Dashboard) */}
-                    <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-                        <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center space-x-3.5">
-                            <div className="h-12 w-12 rounded-full bg-white/20 border-2 border-white/60 text-white flex items-center justify-center font-bold text-lg shrink-0">
-                                {profile.name ? profile.name.charAt(0).toUpperCase() : 'G'}
-                            </div>
-                            <div className="min-w-0">
-                                <h2 className="font-bold text-white truncate text-base leading-tight" title={profile.name}>{profile.name || 'Local Guide'}</h2>
-                                <span className="inline-block mt-1 text-[11px] bg-white/20 text-blue-50 px-2 py-0.5 rounded-full font-semibold tracking-wide">
-                                    Local Guide Hub
-                                </span>
-                            </div>
-                        </div>
+                {/* Horizontal Heritage Portfolio Switcher */}
+                <nav className="hidden lg:flex flex-wrap items-center gap-2.5 bg-white dark:bg-slate-900 rounded-2xl border border-emerald-200/70 dark:border-slate-800 p-3 shadow-sm">
+                    {menuItems.map((item) => (
+                        <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+                    ))}
+                </nav>
 
-                        <nav className="p-3 space-y-1.5">
-                            {menuItems.map((item) => (
-                                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-                            ))}
-                        </nav>
-
-                        <div className="p-3 border-t border-slate-200 dark:border-slate-700 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
-                            <button
-                                onClick={() => navigate('/tours')}
-                                className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-                            >
-                                <MapPin size={15} className="text-blue-600 dark:text-blue-400" />
-                                <span>Browse Tours</span>
-                            </button>
-                            <button
-                                onClick={async () => { await signOut(); navigate('/login'); }}
-                                className="w-full flex items-center justify-center space-x-2 py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-                            >
-                                <Power size={15} />
-                                <span>Sign Out</span>
-                            </button>
-                        </div>
-                    </aside>
-
-                    {/* Main Content Area */}
-                    <div className="lg:col-span-9 space-y-6">
+                {/* Full-Width Guide Workspace */}
+                <div className="w-full space-y-6">
                         {/* Section Header Card */}
                         <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 px-6 py-4 shadow-sm">
                             <div>
@@ -1159,7 +1144,6 @@ const GuideDashboard: React.FC = () => {
                             </motion.div>
                         )}
                     </AnimatePresence>
-                    </div>
                 </div>
             </div>
 

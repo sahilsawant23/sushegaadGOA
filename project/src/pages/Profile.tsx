@@ -245,7 +245,7 @@ const Profile: React.FC = () => {
                       onClick={() => navigate('/admin/dashboard')}
                       className="bg-white text-blue-600 px-4 py-2 rounded-lg font-medium hover:bg-blue-50 transition-colors shadow-lg"
                     >
-                      Admin Dashboard
+                      Administrator Dashboard
                     </button>
                   )}
                 </div>

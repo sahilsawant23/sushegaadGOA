@@ -34,7 +34,12 @@ const RentalDashboard: React.FC = () => {
   const [bookingFilter, setBookingFilter] = useState<'all' | 'confirmed' | 'active' | 'completed' | 'cancelled'>('all');
 
   const [fleet, setFleet] = useState<ManagedVehicle[]>([]);
+  const [applications, setApplications] = useState<any[]>([]);
   const [loadingFleet, setLoadingFleet] = useState(true);
+
+  const [resubmitApp, setResubmitApp] = useState<any | null>(null);
+  const [resubmitForm, setResubmitForm] = useState({ title: '', location: '', priceRange: '', description: '' });
+  const [resubmitSubmitting, setResubmitSubmitting] = useState(false);
 
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [newVehicle, setNewVehicle] = useState({
@@ -84,9 +89,10 @@ const RentalDashboard: React.FC = () => {
     try {
       const token = localStorage.getItem('token');
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-      const [bookRes, fleetRes] = await Promise.all([
+      const [bookRes, fleetRes, appRes] = await Promise.all([
         fetch(`${API_BASE_URL}/rentals/partner-bookings`, { headers }),
-        fetch(`${API_BASE_URL}/rentals/vehicles?includeAll=true`)
+        fetch(`${API_BASE_URL}/rentals/vehicles?mine=true`, { headers }),
+        fetch(`${API_BASE_URL}/vendors/my-applications`, { headers })
       ]);
       if (bookRes.ok) {
         const data = await bookRes.json();
@@ -95,6 +101,10 @@ const RentalDashboard: React.FC = () => {
       if (fleetRes.ok) {
         const vData = await fleetRes.json();
         if (Array.isArray(vData)) setFleet(vData);
+      }
+      if (appRes.ok) {
+        const aData = await appRes.json();
+        if (Array.isArray(aData)) setApplications(aData);
       }
     } catch (e) {
       console.error('Failed to load real-time rental data:', e);
@@ -268,23 +278,21 @@ const RentalDashboard: React.FC = () => {
           setActiveTab(id);
           setMenuOpen(false);
         }}
-        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+        className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all duration-200 ${
           isSelected
-            ? 'bg-blue-600 text-white shadow-sm'
-            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+            ? 'bg-emerald-600 text-white shadow-sm'
+            : 'text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:border-emerald-500 hover:text-emerald-700 dark:hover:text-emerald-300'
         }`}
       >
-        <span className="flex items-center space-x-3">
-          <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
-          <span>{label}</span>
-        </span>
+        <Icon size={16} className={isSelected ? 'text-white' : 'text-emerald-600 dark:text-emerald-400'} />
+        <span>{label}</span>
         {id === 'fleet' && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'}`}>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
             {fleet.length}
           </span>
         )}
         {id === 'bookings' && bookings.length > 0 && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300'}`}>
+          <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'}`}>
             {bookings.length}
           </span>
         )}
@@ -293,114 +301,100 @@ const RentalDashboard: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-        {/* Mobile Tab Switcher */}
-        <div className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center space-x-3">
-            <div className="h-10 w-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-bold text-base">
-              <Car size={18} />
+        {/* Deep Asphalt & Emerald Fleet Dispatch Bar */}
+        <header className="rounded-2xl bg-slate-900 text-white p-5 sm:p-6 shadow-lg border-b-4 border-emerald-500">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-12 w-12 rounded-2xl bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 flex items-center justify-center shrink-0">
+                <Car size={22} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-extrabold text-white text-lg sm:text-xl truncate" title={partnerName}>
+                    {partnerName}
+                  </h1>
+                  <span className="text-[11px] bg-emerald-500/25 border border-emerald-400/40 text-emerald-200 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    Rental Partner
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  Fleet Dispatch: <span className="font-bold text-white">{activeMenuLabel}</span> • {fleet.length} Vehicles • {bookings.length} Bookings
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-bold text-slate-900 dark:text-white text-sm">{partnerName}</h1>
-              <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{activeMenuLabel}</p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/rentals"
+                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white border border-white/15 transition"
+              >
+                <Bike size={15} className="text-emerald-400" />
+                <span>Public Rentals Page</span>
+              </Link>
+              <button
+                onClick={async () => { await signOut(); navigate('/login'); }}
+                className="inline-flex items-center gap-1.5 py-2 px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 text-xs font-bold transition"
+              >
+                <Power size={15} />
+                <span>Sign Out</span>
+              </button>
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="lg:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition"
+                aria-label="Toggle rental menu"
+              >
+                {menuOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
             </div>
           </div>
-          <button
-            onClick={() => setMenuOpen(!menuOpen)}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-600 transition-colors"
-            aria-label="Toggle rental menu"
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
+        </header>
 
+        {/* Mobile Dispatch Menu */}
         <AnimatePresence>
           {menuOpen && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md"
+              className="lg:hidden bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md p-3 flex flex-wrap gap-2"
             >
-              <nav className="p-3 space-y-1">
-                {menuItems.map((item) => (
-                  <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-                ))}
-                <hr className="my-2 border-slate-200 dark:border-slate-700" />
-                <button
-                  onClick={async () => { await signOut(); navigate('/login'); }}
-                  className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                >
-                  <Power size={18} />
-                  <span>Sign Out</span>
-                </button>
-              </nav>
+              {menuItems.map((item) => (
+                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Desktop Sidebar Card (Matching User Dashboard) */}
-          <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center space-x-3.5">
-              <div className="h-12 w-12 rounded-full bg-white/20 border-2 border-white/60 text-white flex items-center justify-center font-bold shrink-0">
-                <Car size={22} />
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-bold text-white truncate text-base leading-tight" title={partnerName}>
-                  {partnerName}
-                </h2>
-                <span className="inline-block mt-1 text-[11px] bg-white/20 text-blue-50 px-2 py-0.5 rounded-full font-semibold tracking-wide">
-                  Rental Fleet Manager
-                </span>
-              </div>
-            </div>
+        {/* Horizontal Dispatch Console Tabs */}
+        <nav className="hidden lg:flex flex-wrap items-center gap-2.5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 shadow-sm">
+          {menuItems.map((item) => (
+            <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+          ))}
+        </nav>
 
-            <nav className="p-3 space-y-1.5">
-              {menuItems.map((item) => (
-                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-              ))}
-            </nav>
-
-            <div className="p-3 border-t border-slate-200 dark:border-slate-700 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
-              <Link
-                to="/rentals"
-                className="w-full flex items-center justify-center space-x-2 py-2.5 px-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-blue-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
-              >
-                <Bike size={15} className="text-blue-600 dark:text-blue-400" />
-                <span>Public Rentals Page</span>
-              </Link>
-              <button
-                onClick={async () => { await signOut(); navigate('/login'); }}
-                className="w-full flex items-center justify-center space-x-2 py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-              >
-                <Power size={15} />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </aside>
-
-          {/* Main Content Area */}
-          <div className="lg:col-span-9 space-y-6">
+        {/* Full-Width Dispatch Workspace */}
+        <div className="w-full space-y-6">
             {/* Section Title Bar */}
             <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 px-6 py-4 shadow-sm">
               <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>{activeMenuLabel}</span>
+                  <span>Rental Partner Dashboard — {activeMenuLabel}</span>
                   <Sparkles size={18} className="text-blue-600 dark:text-blue-400" />
                 </h1>
                 <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Manage self-drive cars, Thar SUVs, scooters, airport pickup hubs, and dispatch bookings.
+                  Manage self-drive cars, Thar SUVs, scooters, airport pickup hubs, and your rental fleet bookings.
                 </p>
               </div>
               <button
+                disabled={applications.length > 0 && !applications.some((a) => a.status === 'Active')}
                 onClick={() => setIsAddModalOpen(true)}
-                className="inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-sm"
+                className="inline-flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition shadow-sm"
               >
                 <Plus size={16} />
-                <span>Add Vehicle</span>
+                <span>{applications.length > 0 && !applications.some((a) => a.status === 'Active') ? 'Verification Required' : 'Add Vehicle'}</span>
               </button>
             </div>
 
@@ -486,6 +480,64 @@ const RentalDashboard: React.FC = () => {
                       </div>
                     </div>
                   </div>
+
+                  {/* Partner Business Verification Status */}
+                  {applications.length > 0 && (
+                    <div className="bg-white dark:bg-slate-800 rounded-2xl p-5 border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white uppercase tracking-wider">
+                        Transport Partner Application &amp; Verification Status
+                      </h3>
+                      <div className="space-y-2.5">
+                        {applications.map((app) => (
+                          <div key={app.id} className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                              <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 uppercase">{app.type} • {app.taluka || app.location}</span>
+                              <h4 className="font-bold text-sm text-slate-900 dark:text-white">{app.title}</h4>
+                              {app.status === 'Rejected' && app.rejection_reason && (
+                                <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">Admin note: {app.rejection_reason}</p>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className={`text-[11px] font-bold px-3 py-1 rounded-full ${
+                                app.status === 'Active'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : app.status === 'Rejected'
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
+                                  : 'bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
+                              }`}>
+                                {app.status === 'Active'
+                                  ? `Accepted & Live (${app.verification_tier || 'Platform Verified'})`
+                                  : app.status === 'Rejected'
+                                  ? 'Rejected — Needs Review Fix'
+                                  : 'Application Submitted — Awaiting Admin Approval'}
+                              </span>
+                              {app.status === 'Rejected' && (
+                                <button
+                                  onClick={() => {
+                                    setResubmitApp(app);
+                                    setResubmitForm({
+                                      title: app.title || '',
+                                      location: app.location || '',
+                                      priceRange: app.price_range || '',
+                                      description: app.description || '',
+                                    });
+                                  }}
+                                  className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white rounded-lg text-xs font-bold transition shadow-sm"
+                                >
+                                  Fix & Resubmit Application
+                                </button>
+                              )}
+                              {app.status === 'Active' && (
+                                <Link to="/rentals" className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">
+                                  View on Rentals →
+                                </Link>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Quick Fleet Preview */}
                   <div className="bg-white dark:bg-slate-800 rounded-2xl p-6 border border-slate-200 dark:border-slate-700 shadow-sm space-y-4">
@@ -743,7 +795,6 @@ const RentalDashboard: React.FC = () => {
                 </motion.div>
               )}
             </AnimatePresence>
-          </div>
         </div>
 
         {/* Add Vehicle Modal */}
@@ -820,6 +871,112 @@ const RentalDashboard: React.FC = () => {
                   className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 rounded-xl shadow-md transition text-sm mt-2"
                 >
                   Save Vehicle to Fleet
+                </button>
+              </form>
+            </div>
+          </div>
+        )}
+
+        {resubmitApp && (
+          <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl max-w-lg w-full p-6 border border-slate-200 dark:border-slate-800 shadow-2xl">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">Fix & Resubmit Application</h3>
+                <button
+                  onClick={() => setResubmitApp(null)}
+                  className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 font-bold text-sm"
+                >
+                  Close
+                </button>
+              </div>
+              {resubmitApp.rejection_reason && (
+                <div className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/50 text-xs font-semibold text-rose-700 dark:text-rose-300">
+                  Admin Feedback: {resubmitApp.rejection_reason}
+                </div>
+              )}
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setResubmitSubmitting(true);
+                  try {
+                    const token = localStorage.getItem('token');
+                    const res = await fetch(`${API_BASE_URL}/vendors/listings/${resubmitApp.id}/resubmit`, {
+                      method: 'PUT',
+                      headers: {
+                        'Content-Type': 'application/json',
+                        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+                      },
+                      body: JSON.stringify({
+                        title: resubmitForm.title,
+                        location: resubmitForm.location,
+                        priceRange: resubmitForm.priceRange,
+                        description: resubmitForm.description,
+                      }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (!res.ok) {
+                      toast.error(data.message || 'Failed to resubmit application');
+                      return;
+                    }
+                    toast.success('Application resubmitted for Admin review!');
+                    setResubmitApp(null);
+                    fetchRealtimeRentalData();
+                  } catch {
+                    toast.error('Network error resubmitting application');
+                  } finally {
+                    setResubmitSubmitting(false);
+                  }
+                }}
+                className="space-y-4"
+              >
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Business / Hub Name</label>
+                  <input
+                    required
+                    type="text"
+                    value={resubmitForm.title}
+                    onChange={(e) => setResubmitForm({ ...resubmitForm, title: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Pickup Hub / Location</label>
+                    <input
+                      required
+                      type="text"
+                      value={resubmitForm.location}
+                      onChange={(e) => setResubmitForm({ ...resubmitForm, location: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Price Range (INR)</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. ₹400 - ₹1500/day"
+                      value={resubmitForm.priceRange}
+                      onChange={(e) => setResubmitForm({ ...resubmitForm, priceRange: e.target.value })}
+                      className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">Updated Fleet & Document Notes</label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={resubmitForm.description}
+                    onChange={(e) => setResubmitForm({ ...resubmitForm, description: e.target.value })}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-900 dark:text-white"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={resubmitSubmitting}
+                  className="w-full bg-rose-600 hover:bg-rose-700 text-white font-bold py-3 rounded-xl shadow-md transition text-sm disabled:opacity-60"
+                >
+                  {resubmitSubmitting ? 'Resubmitting...' : 'Resubmit for Admin Review'}
                 </button>
               </form>
             </div>

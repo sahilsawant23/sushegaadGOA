@@ -13,6 +13,9 @@ test.after(async () => {
     await conn.execute("DELETE FROM business_enquiries WHERE customer_email = 'guest@test.local'");
     await conn.execute("DELETE FROM marketplace_orders WHERE customer_email = 'test@example.com'");
     await conn.execute("DELETE FROM payment_transactions WHERE customer_email = 'test@example.com'");
+    await conn.execute("DELETE FROM vendor_listings WHERE email LIKE 'e2e_cat_%@test.local'");
+    await conn.execute("DELETE FROM consent_logs WHERE email LIKE 'e2e_cat_%@test.local'");
+    await conn.execute("DELETE FROM users WHERE email LIKE 'e2e_cat_%@test.local'");
   } catch (e) {
     // Ignore cleanup errors if offline
   } finally {
@@ -238,4 +241,354 @@ test('AI Itinerary Planner: Distinct non-repeating places tailored to region, bu
   const regenPlaces = regen.body.itinerary.flatMap((d) => d.activities.map((a) => a.place));
   const regenOverlap = regenPlaces.filter((p) => nightlifePlaces.includes(p));
   assert.ok(regenOverlap.length < regenPlaces.length, 'Regenerated plan must introduce fresh places');
+});
+
+test('Partner Onboarding Lifecycle: Owner submission -> Pending -> Admin Verify & Approve -> Live Category Sections', async () => {
+  const adm = await api('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@sushegaadgoa.com', password: 'admin123' })
+  });
+  assert.equal(adm.status, 200);
+  const admHeaders = { Authorization: `Bearer ${adm.body.token}` };
+
+  const cats = [
+    { businessCategory: 'homestay', expectedRole: 'vendor', name: 'E2E Heritage Homestay' },
+    { businessCategory: 'artisan', expectedRole: 'vendor', name: 'E2E Kunbi Weavers SHG' },
+    { businessCategory: 'farmer', expectedRole: 'vendor', name: 'E2E Sattari Spice Farm' },
+    { businessCategory: 'rental', expectedRole: 'rental', name: 'E2E Bardez Scooters' },
+    { businessCategory: 'watersports', expectedRole: 'vendor', name: 'E2E Baga Kayaking' }
+  ];
+
+  const created = [];
+  for (const c of cats) {
+    const email = `e2e_cat_${c.businessCategory}@test.local`;
+    const reg = await api('/vendors/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerName: 'Test Owner',
+        email,
+        phone: '9876543210',
+        password: 'password123',
+        businessCategory: c.businessCategory,
+        businessName: c.name,
+        location: 'Bardez, Goa',
+        taluka: 'Bardez'
+      })
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.role, c.expectedRole);
+    assert.ok(reg.body.listingId);
+
+    // Owner sees their own submitted Pending Review application
+    const myApps = await api('/vendors/my-applications', {
+      headers: { Authorization: `Bearer ${reg.body.token}` }
+    });
+    assert.equal(myApps.status, 200);
+    assert.ok(myApps.body.some((a) => a.id === reg.body.listingId && a.status === 'Pending Review'));
+    created.push({ ...c, id: reg.body.listingId, token: reg.body.token });
+  }
+
+  // Before Admin approval, none of these unverified listings appear on public discovery
+  const beforeDiscover = await api('/discover/local');
+  assert.equal(beforeDiscover.status, 200);
+  for (const item of created) {
+    assert.ok(!beforeDiscover.body.some((d) => d.sourceId === item.id));
+  }
+
+  // Admin inspects & approves all 5 categories
+  const adminList = await api('/vendors/listings', { headers: admHeaders });
+  assert.equal(adminList.status, 200);
+  for (const item of created) {
+    assert.ok(adminList.body.some((v) => v.id === item.id));
+    const appRes = await api(`/admin/vendors/listings/${item.id}/approve`, {
+      method: 'PUT',
+      headers: admHeaders,
+      body: JSON.stringify({ verificationTier: 'Platform Verified' })
+    });
+    assert.equal(appRes.status, 200);
+    assert.equal(appRes.body.status, 'Active');
+  }
+
+  // Verify approved businesses appear ONLY in their strict dedicated category sections
+  const [discoverAfter, homestaysAfter, expAfter, discoverExp, discoverArtisan, discoverWater, activeVendors] = await Promise.all([
+    api('/discover/local'),
+    api('/homestays'),
+    api('/experiences'),
+    api('/discover/local?category=experience'),
+    api('/discover/local?category=artisan'),
+    api('/discover/local?category=watersports'),
+    api('/vendors/listings?status=Active')
+  ]);
+
+  assert.equal(discoverAfter.status, 200);
+  assert.ok(created.every((c) => discoverAfter.body.some((d) => d.sourceId === c.id)));
+  const homestayId = created.find((c) => c.businessCategory === 'homestay').id;
+  const farmerId = created.find((c) => c.businessCategory === 'farmer').id;
+  const artisanId = created.find((c) => c.businessCategory === 'artisan').id;
+  const waterId = created.find((c) => c.businessCategory === 'watersports').id;
+  const rentalId = created.find((c) => c.businessCategory === 'rental').id;
+
+  // Homestay is strictly in /homestays and NOT in /experiences
+  assert.ok(homestaysAfter.body.some((h) => h.id === homestayId));
+  assert.equal(homestaysAfter.body.some((h) => h.id === farmerId || h.id === artisanId || h.id === waterId), false);
+
+  // Village & Rural Goan Experiences (/experiences) contains farmer ONLY — never homestay, artisan, or watersports
+  assert.ok(expAfter.body.some((e) => e.id === farmerId));
+  assert.equal(expAfter.body.some((e) => e.id === homestayId || e.id === artisanId || e.id === waterId || e.id === rentalId), false);
+
+  // Strict category filtering in /discover/local
+  assert.ok(discoverExp.body.some((d) => d.sourceId === farmerId));
+  assert.equal(discoverExp.body.some((d) => d.sourceId === homestayId || d.sourceId === artisanId || d.sourceId === waterId), false);
+  assert.ok(discoverArtisan.body.some((d) => d.sourceId === artisanId));
+  assert.equal(discoverArtisan.body.some((d) => d.sourceId === farmerId || d.sourceId === homestayId), false);
+  assert.ok(discoverWater.body.some((d) => d.sourceId === waterId));
+  assert.equal(discoverWater.body.some((d) => d.sourceId === farmerId || d.sourceId === homestayId), false);
+
+  assert.ok(activeVendors.body.some((v) => v.id === rentalId));
+  assert.ok(activeVendors.body.some((v) => v.id === artisanId));
+
+  // Verify Owner dashboard reflects Active & Platform Verified
+  const rentalApps = await api('/vendors/my-applications', {
+    headers: { Authorization: `Bearer ${created.find((c) => c.businessCategory === 'rental').token}` }
+  });
+  assert.ok(rentalApps.body.some((a) => a.status === 'Active' && a.verification_tier === 'Platform Verified'));
+});
+
+test('5-Role Login & Strict Cross-Role RBAC Isolation Matrix', async () => {
+  const portals = [
+    { email: 'demo@goa.com', password: 'password123', expectedRole: 'user', wrongRole: 'vendor' },
+    { email: 'vendor@shackgoa.com', password: 'password123', expectedRole: 'vendor', wrongRole: 'guide' },
+    { email: 'guide@goa.com', password: 'password123', expectedRole: 'guide', wrongRole: 'rental' },
+    { email: 'rental@goa.com', password: 'password123', expectedRole: 'rental', wrongRole: 'user' }
+  ];
+
+  const tokens = {};
+  for (const p of portals) {
+    // Portal mismatch MUST fail (403)
+    const badPortal = await api('/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: p.email, password: p.password, expectedRole: p.wrongRole })
+    });
+    assert.equal(badPortal.status, 403, `Expected 403 when ${p.email} picks ${p.wrongRole} portal`);
+    assert.equal(badPortal.body.token, undefined);
+
+    // Matching portal MUST succeed (200) and return verified role
+    const okLogin = await api('/login', {
+      method: 'POST',
+      body: JSON.stringify({ email: p.email, password: p.password, expectedRole: p.expectedRole })
+    });
+    assert.equal(okLogin.status, 200);
+    assert.equal(okLogin.body.role, p.expectedRole);
+    tokens[p.expectedRole] = okLogin.body.token;
+  }
+
+  // Admin portal rejection for admin login through public tab + clean /admin/login
+  const admWrongPortal = await api('/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@sushegaadgoa.com', password: 'admin123', expectedRole: 'user' })
+  });
+  assert.equal(admWrongPortal.status, 403);
+
+  const admLogin = await api('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@sushegaadgoa.com', password: 'admin123' })
+  });
+  assert.equal(admLogin.status, 200);
+  assert.equal(admLogin.body.role, 'admin');
+  tokens.admin = admLogin.body.token;
+
+  // Cross-role isolation checks
+  const crossMatrix = [
+    ['user', '/vendors/dashboard-summary'],
+    ['user', '/guide/dashboard'],
+    ['user', '/rentals/partner-bookings'],
+    ['user', '/admin/impact-summary'],
+    ['vendor', '/guide/dashboard'],
+    ['vendor', '/rentals/partner-bookings'],
+    ['vendor', '/admin/impact-summary'],
+    ['guide', '/vendors/dashboard-summary'],
+    ['guide', '/rentals/partner-bookings'],
+    ['guide', '/admin/impact-summary'],
+    ['rental', '/vendors/dashboard-summary'],
+    ['rental', '/guide/dashboard'],
+    ['rental', '/admin/impact-summary']
+  ];
+  for (const [role, endpoint] of crossMatrix) {
+    const res = await api(endpoint, { headers: { Authorization: `Bearer ${tokens[role]}` } });
+    assert.equal(res.status, 403, `Role ${role} must get 403 on ${endpoint}`);
+  }
+
+  // Own dashboards respond cleanly (200)
+  const ownChecks = await Promise.all([
+    api('/vendors/dashboard-summary', { headers: { Authorization: `Bearer ${tokens.vendor}` } }),
+    api('/guide/dashboard', { headers: { Authorization: `Bearer ${tokens.guide}` } }),
+    api('/rentals/partner-bookings', { headers: { Authorization: `Bearer ${tokens.rental}` } }),
+    api('/admin/impact-summary', { headers: { Authorization: `Bearer ${tokens.admin}` } })
+  ]);
+  for (const oc of ownChecks) {
+    assert.equal(oc.status, 200);
+  }
+});
+
+test('Pending Partner Restriction: Unapproved newly registered vendor/rental cannot perform active partner mutations (403)', async () => {
+  const pendingVendorEmail = `e2e_cat_pendv_${Date.now()}@test.local`;
+  const pendingRentalEmail = `e2e_cat_pendr_${Date.now()}@test.local`;
+
+  const [pv, pr] = await Promise.all([
+    api('/vendors/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerName: 'Pending Artisan',
+        email: pendingVendorEmail,
+        phone: '9876500001',
+        password: 'password123',
+        businessCategory: 'artisan',
+        businessName: 'Pending Craft Co-op',
+        location: 'Mapusa, Goa',
+        taluka: 'Bardez'
+      })
+    }),
+    api('/vendors/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        ownerName: 'Pending Rental',
+        email: pendingRentalEmail,
+        phone: '9876500002',
+        password: 'password123',
+        businessCategory: 'rental',
+        businessName: 'Pending Scooters',
+        location: 'Calangute, Goa',
+        taluka: 'Bardez'
+      })
+    })
+  ]);
+  assert.equal(pv.status, 201);
+  assert.equal(pr.status, 201);
+
+  const [statusToggle, prodAttempt, fleetAttempt] = await Promise.all([
+    api(`/vendors/listings/${pv.body.listingId}/status`, {
+      method: 'PUT',
+      headers: { Authorization: `Bearer ${pv.body.token}` },
+      body: JSON.stringify({ status: 'Active' })
+    }),
+    api('/marketplace/products', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pv.body.token}` },
+      body: JSON.stringify({ title: 'Blocked Craft', artisanName: 'Pending', price: 500 })
+    }),
+    api('/rentals/vehicles', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${pr.body.token}` },
+      body: JSON.stringify({ name: 'Blocked Scooter', dailyPrice: 500 })
+    })
+  ]);
+
+  assert.equal(statusToggle.status, 403);
+  assert.equal(prodAttempt.status, 403);
+  assert.equal(fleetAttempt.status, 403);
+});
+
+test('Listing lifecycle: Admin reject with reason -> owner fix & resubmit -> Admin approve makes public', async () => {
+  const unique = Date.now();
+  const partnerEmail = `lifecycle-${unique}@testgoa.com`;
+
+  // 1. Register new local business (Pending Review)
+  const reg = await api('/vendors/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      ownerName: 'Goan Spice Weaver',
+      email: partnerEmail,
+      phone: '9876511122',
+      password: 'password123',
+      businessCategory: 'artisan',
+      businessName: `Kunbi Weave Studio ${unique}`,
+      location: 'Quepem, Goa',
+      taluka: 'Quepem',
+      description: 'Handwoven organic cotton Kunbi sarees.'
+    })
+  });
+  assert.equal(reg.status, 201);
+  const listingId = reg.body.listingId;
+  const partnerToken = reg.body.token;
+  assert.ok(listingId && partnerToken);
+
+  // 2. Login as Admin
+  const adminRes = await api('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      email: 'admin@sushegaadgoa.com',
+      password: 'admin123'
+    })
+  });
+  assert.equal(adminRes.status, 200);
+  const adminToken = adminRes.body.token;
+
+  // 3. Admin sees Pending Review listing in /vendors/listings when authenticated
+  const adminListings = await api('/vendors/listings', {
+    headers: { Authorization: `Bearer ${adminToken}` }
+  });
+  assert.equal(adminListings.status, 200);
+  const pendingRow = adminListings.body.find((r) => r.id === listingId);
+  assert.ok(pendingRow);
+  assert.equal(pendingRow.status, 'Pending Review');
+
+  // 4. Admin rejects with feedback reason
+  const rejectReason = 'Please add clearer pricing range and workshop hours.';
+  const rejectRes = await api(`/admin/vendors/listings/${listingId}/reject`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ rejectionReason: rejectReason })
+  });
+  assert.equal(rejectRes.status, 200);
+  assert.equal(rejectRes.body.status, 'Rejected');
+
+  // 5. Partner sees Rejected status + feedback in my-applications, and listing is NOT public
+  const myAppsRejected = await api('/vendors/my-applications', {
+    headers: { Authorization: `Bearer ${partnerToken}` }
+  });
+  assert.equal(myAppsRejected.status, 200);
+  const rejectedApp = myAppsRejected.body.find((r) => r.id === listingId);
+  assert.equal(rejectedApp.status, 'Rejected');
+  assert.equal(rejectedApp.rejection_reason, rejectReason);
+
+  const publicWhileRejected = await api('/discover/local');
+  assert.equal(publicWhileRejected.status, 200);
+  assert.equal(publicWhileRejected.body.some((r) => r.sourceId === listingId || r.id === listingId), false);
+
+  // 6. Owner fixes details and resubmits -> status returns to Pending Review & rejection_reason clears
+  const resubmitRes = await api(`/vendors/listings/${listingId}/resubmit`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${partnerToken}` },
+    body: JSON.stringify({
+      priceRange: '₹1,200 - ₹3,500',
+      description: 'Handwoven Kunbi sarees. Open Mon-Sat 10am-6pm.'
+    })
+  });
+  assert.equal(resubmitRes.status, 200);
+  assert.equal(resubmitRes.body.status, 'Pending Review');
+
+  const myAppsPending = await api('/vendors/my-applications', {
+    headers: { Authorization: `Bearer ${partnerToken}` }
+  });
+  const resubmittedApp = myAppsPending.body.find((r) => r.id === listingId);
+  assert.equal(resubmittedApp.status, 'Pending Review');
+  assert.equal(resubmittedApp.rejection_reason, null);
+
+  // 7. Admin approves -> becomes Active & appears on public discovery
+  const approveRes = await api(`/admin/vendors/listings/${listingId}/approve`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${adminToken}` },
+    body: JSON.stringify({ verificationTier: 'Platform Verified' })
+  });
+  assert.equal(approveRes.status, 200);
+  assert.equal(approveRes.body.status, 'Active');
+
+  const [publicAfterApprove, activeAfterApprove] = await Promise.all([
+    api('/discover/local'),
+    api('/vendors/listings?status=Active')
+  ]);
+  assert.equal(publicAfterApprove.status, 200);
+  assert.equal(publicAfterApprove.body.some((r) => r.sourceId === listingId), true);
+  assert.equal(activeAfterApprove.status, 200);
+  assert.equal(activeAfterApprove.body.some((r) => r.id === listingId && r.status === 'Active'), true);
 });

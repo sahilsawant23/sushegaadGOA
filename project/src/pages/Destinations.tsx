@@ -8,7 +8,7 @@ import { getTemplesByRegion } from '../data/templeData';
 import { useWishlist } from '../context/WishlistContext'; // Import Wishlist Context
 import TempleList from './TempleList';
 import ChurchList from './ChurchesList';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
 import WaterfallList from './WaterfallList';
 import AuthenticList from './AuthenticList';
 import CultureList from './CultureList';
@@ -75,15 +75,18 @@ const Destinations: React.FC = () => {
         .then((rows: any[]) => {
           if (!isMounted || !Array.isArray(rows)) return;
           const approvedShacks = rows
-            .filter((r: any) => !String(r.type || '').toLowerCase().includes('rental'))
+            .filter((r: any) => {
+              const t = String(r.type || '').toLowerCase();
+              return t.includes('shack') && !t.includes('water');
+            })
             .map((r: any) => ({
               id: `shack-${r.id}`,
               name: r.title,
               region: String(r.location || '').toLowerCase().includes('south') ? 'South Goa' : 'North Goa',
               crowdLevel: 'Moderate',
               type: r.type || 'Beach Shack',
-              image: 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&q=80',
-              description: `Verified ${r.type || 'Beach Shack'} at ${r.location}. Hosted by ${r.owner_name || r.ownerName || 'Goan Partner'}.`,
+              image: r.image_url ? getImageUrl(r.image_url) : 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&q=80',
+              description: r.description || `Verified ${r.type || 'Beach Shack'} at ${r.location}. Hosted by ${r.owner_name || r.ownerName || 'Goan Partner'}.`,
               highlights: [r.location || 'Goa Coast', r.capacity_inventory || 'Beachfront Tables']
             }));
           if (approvedShacks.length > 0) {

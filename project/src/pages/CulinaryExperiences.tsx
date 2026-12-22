@@ -40,7 +40,16 @@ const CulinaryExperiences: React.FC = () => {
           const rows = await res.json();
           if (Array.isArray(rows)) {
             const partnerExps: CulinaryExperience[] = rows
-              .filter((r: any) => !String(r.type || '').toLowerCase().includes('rental'))
+              .filter((r: any) => {
+                const t = String(r.type || '').toLowerCase();
+                return (
+                  (t.includes('restaurant') || t.includes('dining') || t.includes('bakery') || t.includes('culinary') || t.includes('eatery') || t.includes('kitchen')) &&
+                  !t.includes('shack') &&
+                  !t.includes('farm') &&
+                  !t.includes('spice') &&
+                  !t.includes('homestay')
+                );
+              })
               .map((r: any) => ({
                 id: `partner-${r.id}`,
                 title: r.title,

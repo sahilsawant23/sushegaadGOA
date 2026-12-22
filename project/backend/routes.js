@@ -361,7 +361,7 @@ router.post('/register', authLimiter, async (req, res) => {
 
 // Login user
 router.post('/login', authLimiter, async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, expectedRole } = req.body;
   if (!email || !password) {
     return res.status(400).json({ message: 'Missing email or password' });
   }
@@ -400,6 +400,24 @@ router.post('/login', authLimiter, async (req, res) => {
 
   if (!match) {
     return res.status(401).json({ message: 'Invalid credentials' });
+  }
+
+  const actualRole = user.role || 'user';
+  if (expectedRole && actualRole !== expectedRole) {
+    if (actualRole === 'admin') {
+      return res.status(403).json({
+        message: 'Administrator accounts must sign in using the dedicated Administrator Sign-In portal.'
+      });
+    }
+    const roleLabelMap = {
+      user: 'Tourist',
+      vendor: 'Local Business Partner',
+      guide: 'Local Guide',
+      rental: 'Rental Partner'
+    };
+    return res.status(403).json({
+      message: `This account is registered as "${roleLabelMap[actualRole] || actualRole}". Please select the matching account type tab to sign in.`
+    });
   }
 
   // If user registered offline/fallback earlier and DB is now online, sync them into DB permanently
@@ -2520,25 +2538,26 @@ router.post('/guide/portfolio', authenticateToken, async (req, res) => {
   }
 });
 
-// Update Guide Status
+// Update Guide Status (only verified guides may activate public availability)
 router.put('/guide/status', authenticateToken, async (req, res) => {
   const { status } = req.body;
-  console.log('Toggle Status Request:', { userId: req.user.userId, status }); // DEBUG
-
   if (req.user.role !== 'guide') return res.status(403).json({ message: 'Access denied' });
 
+  let conn = null;
   try {
-    const conn = await pool.getConnection();
-    const [result] = await conn.execute(
-      'UPDATE guides SET status = ? WHERE user_id = ?',
-      [status, req.user.userId]
-    );
-    console.log('Update Result:', result); // DEBUG
-    conn.release();
+    conn = await pool.getConnection();
+    const [gRows] = await conn.execute('SELECT id, is_verified FROM guides WHERE user_id = ?', [req.user.userId]);
+    if (gRows.length === 0) return res.status(404).json({ message: 'Guide profile not found' });
+    if (Number(gRows[0].is_verified) !== 1 && String(status).toLowerCase() === 'available') {
+      return res.status(403).json({ message: 'Your guide profile must be verified by an Administrator before activating live availability.' });
+    }
+    await conn.execute('UPDATE guides SET status = ? WHERE user_id = ?', [status, req.user.userId]);
     res.json({ message: `Status updated to ${status}` });
   } catch (error) {
     console.error('Update Status error:', error);
     return res.status(500).json({ message: 'Database operation failed. Please try again.' });
+  } finally {
+    if (conn) conn.release();
   }
 });
 
@@ -2672,7 +2691,6 @@ const { buildSmartGoaItinerary } = require('./itineraryEngine');
 
 // --- AI ITINERARY PLANNER ROUTE ---
 router.post('/ai/plan-itinerary', async (req, res) => {
-  const { days, budget, interests } = req.body;
   const { days, budget, interests, regionPreference, travelStyle, variation, excludePlaces } = req.body;
   if (!days || !budget) {
     return res.status(400).json({ message: 'Missing required fields' });
@@ -2683,9 +2701,6 @@ router.post('/ai/plan-itinerary', async (req, res) => {
     let activeVendors = [];
     let conn = null;
     try {
-      const conn = await pool.getConnection();
-      const [rows] = await conn.execute('SELECT id, name, region, category, description FROM destinations');
-      conn.release();
       conn = await pool.getConnection();
       const [rows] = await conn.execute('SELECT id, name, region, category, description FROM destinations LIMIT 40');
       destinations = rows || [];
@@ -2694,7 +2709,6 @@ router.post('/ai/plan-itinerary', async (req, res) => {
       );
       activeVendors = vendors || [];
     } catch (dbErr) {
-      console.warn('[AI Planner DB Notice]: Database query failed, continuing with static destinations fallback:', dbErr.message);
       console.warn('[AI Planner DB Notice]: Database query failed, continuing with curated Goa catalog:', dbErr.message);
     } finally {
       if (conn) conn.release();
@@ -2705,22 +2719,12 @@ router.post('/ai/plan-itinerary', async (req, res) => {
       try {
         const modelName = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
         const prompt = `Create a detailed ${days}-day itinerary for a trip to Goa.
-Budget: ${budget}
-Interests: ${interests}
 Total Budget: ₹${String(budget).replace(/[^\d]/g, '') || budget} INR
 Preferred Region: ${regionPreference || 'Balanced Goa'}
 Travel Style: ${travelStyle || 'Balanced'}
 Interests: ${interests || 'Beaches, Local Goan Food, Heritage'}
 Places to avoid repeating: ${Array.isArray(excludePlaces) ? excludePlaces.join(', ') : 'None'}
 
-Here is a list of internal places on our website that you MUST prioritize suggesting first:
-${JSON.stringify(destinations)}
-
-Combine these internal places with other real-time external attractions, activities, and dining places in Goa. 
-Mark internal places as type "internal" and external places as type "external".
-For internal places, you MUST include the correct 'placeId' (from the provided list) and 'placeCategory' (from the provided list, e.g. "beach", "temple", "church", "waterfall", "culture", "authentic").
-
-For EVERY activity, you MUST estimate a realistic 'budget' range (e.g. "₹500 - ₹1500") and a realistic 'distance' (e.g. "5 km from center" or "10 km from previous activity").
 Strict planning rules:
 1. Do NOT repeat any place across days. Every morning, lunch, sunset, and evening stop must be unique.
 2. Group each day geographically (e.g., North Coast together, Panjim & Old Goa together, South Coast together, Hinterland/Waterfalls together) so the traveler does not backtrack across Goa in one day.
@@ -2732,7 +2736,6 @@ Valid placeCategory values: "beach", "temple", "church", "waterfall", "culture",
 Format the output as JSON matching the schema.`;
 
         const response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${process.env.GEMINI_API_KEY}`,
           `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${process.env.GEMINI_API_KEY}`,
           {
             method: 'POST',
@@ -2772,7 +2775,6 @@ Format the output as JSON matching the schema.`;
                                 budget: { type: "STRING" },
                                 distance: { type: "STRING" },
                                 type: { type: "STRING", enum: ["internal", "external"] },
-                                placeId: { type: "INTEGER" },
                                 placeId: { type: "STRING" },
                                 placeCategory: { type: "STRING" }
                               },
@@ -2799,10 +2801,6 @@ Format the output as JSON matching the schema.`;
         const result = await response.json();
         if (result.candidates && result.candidates[0] && result.candidates[0].content && result.candidates[0].content.parts[0]) {
           const generatedData = JSON.parse(result.candidates[0].content.parts[0].text);
-          return res.json({
-            itinerary: generatedData.itinerary,
-            message: 'Trip itinerary generated in real-time by Gemini AI!'
-          });
           if (Array.isArray(generatedData.itinerary) && generatedData.itinerary.length > 0) {
             return res.json({
               itinerary: generatedData.itinerary,
@@ -2811,78 +2809,30 @@ Format the output as JSON matching the schema.`;
           }
         }
       } catch (geminiError) {
-        console.error('Failed to generate using live Gemini API, falling back to mock generator:', geminiError);
         console.error('Gemini API error, using smart geo-clustered Goa planner:', geminiError.message);
       }
     }
 
-    // FALLBACK MOCK ITINERARY (if no key is provided, or API call fails)
-    const localSpots = destinations.length > 0 ? destinations : [
-      { id: 1, name: 'Calangute Beach', category: 'Beach', description: 'Queen of Beaches with water sports and lively shacks.' },
-      { id: 2, name: 'Dudhsagar Waterfalls', category: 'Waterfall', description: 'Stunning four-tiered waterfall on the Mandovi River.' },
-      { id: 3, name: 'Basilica of Bom Jesus', category: 'Church', description: 'UNESCO World Heritage church containing relic of St. Francis Xavier.' }
-    ];
-
-    const itinerary = Array.from({ length: days }).map((_, i) => {
-      const spot = localSpots[i % localSpots.length];
-      return {
-        day: i + 1,
-        title: `Day ${i + 1}: Discovering ${spot.name}`,
-        activities: [
-          {
-            time: 'Morning',
-            place: spot.name,
-            description: spot.description,
-            budget: '₹0 - ₹200',
-            distance: '10 km from center',
-            type: 'internal',
-            placeId: spot.id,
-            placeCategory: spot.category ? spot.category.toLowerCase() : 'beach'
-          },
-          {
-            time: 'Afternoon',
-            place: i % 2 === 0 ? 'Thalassa Restaurant (Siolim)' : 'Gunpowder (Anjuna)',
-            description: 'Enjoy delicious meals at this highly rated external restaurant in Goa.',
-            budget: '₹800 - ₹1500',
-            distance: '15 km from morning spot',
-            type: 'external'
-          },
-          {
-            time: 'Evening',
-            place: i % 2 === 0 ? 'Sunset at Anjuna Beach' : 'Cruising down Mandovi River',
-            description: 'Relax and unwind with beautiful scenic views.',
-            budget: '₹200 - ₹500',
-            distance: '5 km from lunch spot',
-            type: 'internal',
-            placeId: 1,
-            placeCategory: 'beach'
-          }
-        ]
-      };
-      const itinerary = buildSmartGoaItinerary({
-        days,
-        budgetAmount: budget,
-        interestsInput: interests,
-        regionPreference,
-        travelStyle,
-        variation,
-        excludePlaces,
-        activeVendors
-      });
-
-      res.json({
-        itinerary,
-        message: 'AI Plan generated successfully (Fallback Mock Mode. Set GEMINI_API_KEY in backend/.env for real AI!)' 
-    return res.json({
-          itinerary,
-          message: 'Geo-clustered Goa itinerary tailored to your region, interests, and INR budget.'
-        });
-      } catch (error) {
-        console.error('AI Planner error:', error);
-        return res.status(500).json({ message: 'Database operation failed. Please try again.' });
-        return res.status(500).json({ message: 'Failed to generate itinerary. Please try again.' });
-      }
+    const itinerary = buildSmartGoaItinerary({
+      days,
+      budgetAmount: budget,
+      interestsInput: interests,
+      regionPreference,
+      travelStyle,
+      variation,
+      excludePlaces,
+      activeVendors
     });
+
+    return res.json({
+      itinerary,
+      message: 'Geo-clustered Goa itinerary tailored to your region, interests, and INR budget.'
+    });
+  } catch (error) {
+    console.error('AI Planner error:', error);
+    return res.status(500).json({ message: 'Failed to generate itinerary. Please try again.' });
+  }
+});
 
     // --- CUSTOMER CUSTOM ITINERARY ARRANGEMENT REQUEST ---
     const itineraryRequestsMemoryStore = [];
@@ -4987,17 +4937,19 @@ out body 300;`;
       let verifiedDeposit = Math.max(0, Number(deposit) || 1000);
       let verifiedVehicleName = vehicleName || 'Goa Rental Vehicle';
 
+      let bookedVendorUserId = null;
       let conn = null;
       try {
         conn = await pool.getConnection();
         if (vehicleId || vehicleName) {
           const [vRows] = vehicleId
-            ? await conn.execute('SELECT name, daily_price, deposit FROM rental_vehicles WHERE id = ? LIMIT 1', [String(vehicleId)])
-            : await conn.execute('SELECT name, daily_price, deposit FROM rental_vehicles WHERE LOWER(name) = LOWER(?) LIMIT 1', [String(vehicleName)]);
+            ? await conn.execute('SELECT name, daily_price, deposit, vendor_user_id FROM rental_vehicles WHERE id = ? LIMIT 1', [String(vehicleId)])
+            : await conn.execute('SELECT name, daily_price, deposit, vendor_user_id FROM rental_vehicles WHERE LOWER(name) = LOWER(?) LIMIT 1', [String(vehicleName)]);
           if (vRows && vRows.length > 0) {
             verifiedDailyPrice = Number(vRows[0].daily_price);
             verifiedDeposit = Number(vRows[0].deposit);
             verifiedVehicleName = vRows[0].name;
+            bookedVendorUserId = vRows[0].vendor_user_id || null;
           }
         }
 
@@ -5036,10 +4988,11 @@ out body 300;`;
 
         await conn.execute(
           `INSERT INTO rental_bookings 
-       (booking_id, customer_name, customer_email, customer_phone, driving_license, vehicle_name, category, daily_price, rental_days, pickup_hub, pickup_date, dropoff_date, total_amount, deposit, payment_id, payment_status, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', NOW())`,
+       (booking_id, vendor_user_id, customer_name, customer_email, customer_phone, driving_license, vehicle_name, category, daily_price, rental_days, pickup_hub, pickup_date, dropoff_date, total_amount, deposit, payment_id, payment_status, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'Confirmed', NOW())`,
           [
             newRentalBooking.booking_id,
+            bookedVendorUserId,
             newRentalBooking.customer_name,
             newRentalBooking.customer_email,
             newRentalBooking.customer_phone,
@@ -5162,15 +5115,25 @@ out body 300;`;
       };
     }
 
-    // Public & Partner: GET All Rental Vehicles from TiDB
+    // Public & Partner: GET All Rental Vehicles from TiDB (supports ?mine=true for Rental Partner own fleet)
     router.get('/rentals/vehicles', async (req, res) => {
       const includeAll = req.query.includeAll === 'true';
+      const mineOnly = req.query.mine === 'true';
+      const optUser = getOptionalUser(req);
+      if (mineOnly && !optUser) {
+        return res.status(401).json({ message: 'Authentication required to view partner fleet' });
+      }
       try {
         const conn = await pool.getConnection();
-        const sql = includeAll
-          ? 'SELECT * FROM rental_vehicles ORDER BY created_at DESC'
-          : "SELECT * FROM rental_vehicles WHERE status = 'Available' ORDER BY created_at DESC";
-        const [rows] = await conn.execute(sql);
+        let rows;
+        if (mineOnly && optUser.role !== 'admin') {
+          [rows] = await conn.execute('SELECT * FROM rental_vehicles WHERE vendor_user_id = ? ORDER BY created_at DESC', [optUser.userId]);
+        } else {
+          const sql = (includeAll && optUser && ['rental', 'admin'].includes(optUser.role))
+            ? 'SELECT * FROM rental_vehicles ORDER BY created_at DESC'
+            : "SELECT * FROM rental_vehicles WHERE status = 'Available' ORDER BY created_at DESC";
+          [rows] = await conn.execute(sql);
+        }
         conn.release();
         return res.json(rows.map(mapRentalVehicleRow));
       } catch (err) {
@@ -5181,11 +5144,33 @@ out body 300;`;
       }
     });
 
+    async function ensurePartnerApproved(conn, userId, email) {
+      const [apps] = await conn.execute(
+        'SELECT status FROM vendor_listings WHERE vendor_user_id = ? OR LOWER(TRIM(email)) = ?',
+        [userId, String(email || '').toLowerCase().trim()]
+      );
+      if (apps.length > 0 && !apps.some((a) => a.status === 'Active' || a.status === 'Seasonal Pause')) {
+        return false;
+      }
+      return true;
+    }
+
     // Rental Partner & Admin: Add New Car / Scooter to TiDB Fleet
     router.post('/rentals/vehicles', authenticateToken, async (req, res) => {
       const role = req.user?.role;
       if (role !== 'rental' && role !== 'admin') {
         return res.status(403).json({ message: 'Access denied: Rental Partner privileges required' });
+      }
+      if (role === 'rental') {
+        const checkConn = await pool.getConnection();
+        try {
+          const approved = await ensurePartnerApproved(checkConn, req.user.userId, req.user.email);
+          if (!approved) {
+            return res.status(403).json({ message: 'Your Rental Partner application is awaiting Administrator approval before adding fleet vehicles.' });
+          }
+        } finally {
+          checkConn.release();
+        }
       }
 
       const {
@@ -5284,8 +5269,19 @@ out body 300;`;
 
       try {
         const conn = await pool.getConnection();
+        if (role === 'rental') {
+          const approved = await ensurePartnerApproved(conn, req.user.userId, req.user.email);
+          if (!approved) {
+            conn.release();
+            return res.status(403).json({ message: 'Pending rental partners cannot modify fleet until approved.' });
+          }
+        }
         const [existing] = await conn.execute('SELECT vendor_user_id FROM rental_vehicles WHERE id = ?', [id]);
-        if (existing.length > 0 && role !== 'admin' && existing[0].vendor_user_id && existing[0].vendor_user_id !== req.user.userId) {
+        if (existing.length === 0) {
+          conn.release();
+          return res.status(404).json({ message: 'Vehicle not found' });
+        }
+        if (role !== 'admin' && existing[0].vendor_user_id !== req.user.userId) {
           conn.release();
           return res.status(403).json({ message: 'You can only update vehicles in your own fleet' });
         }
@@ -5320,8 +5316,19 @@ out body 300;`;
 
       try {
         const conn = await pool.getConnection();
+        if (role === 'rental') {
+          const approved = await ensurePartnerApproved(conn, req.user.userId, req.user.email);
+          if (!approved) {
+            conn.release();
+            return res.status(403).json({ message: 'Pending rental partners cannot remove vehicles until approved.' });
+          }
+        }
         const [existing] = await conn.execute('SELECT vendor_user_id FROM rental_vehicles WHERE id = ?', [id]);
-        if (existing.length > 0 && role !== 'admin' && existing[0].vendor_user_id && existing[0].vendor_user_id !== req.user.userId) {
+        if (existing.length === 0) {
+          conn.release();
+          return res.status(404).json({ message: 'Vehicle not found' });
+        }
+        if (role !== 'admin' && existing[0].vendor_user_id !== req.user.userId) {
           conn.release();
           return res.status(403).json({ message: 'You can only remove vehicles from your own fleet' });
         }
@@ -5335,7 +5342,7 @@ out body 300;`;
       res.json({ success: true, id });
     });
 
-    // Rental Partner & Admin: GET All Rental Bookings
+    // Rental Partner & Admin: GET Scoped Rental Bookings
     router.get('/rentals/partner-bookings', authenticateToken, async (req, res) => {
       const role = req.user?.role;
       if (role !== 'rental' && role !== 'admin') {
@@ -5343,14 +5350,20 @@ out body 300;`;
       }
       try {
         const conn = await pool.getConnection();
-        const [rows] = await conn.execute('SELECT * FROM rental_bookings ORDER BY created_at DESC');
+        const [rows] = role === 'admin'
+          ? await conn.execute('SELECT * FROM rental_bookings ORDER BY created_at DESC')
+          : await conn.execute(
+            'SELECT * FROM rental_bookings WHERE vendor_user_id = ? ORDER BY created_at DESC',
+            [req.user.userId]
+          );
         conn.release();
-        if (rows && rows.length > 0) return res.json(rows);
-      } catch (err) { }
-      res.json(rentalBookingsStore);
+        return res.json(rows || []);
+      } catch (err) {
+        return res.status(500).json({ message: 'Failed to load rental bookings' });
+      }
     });
 
-    // Rental Partner & Admin: Update Rental Booking Status
+    // Rental Partner & Admin: Update Scoped Rental Booking Status
     router.put('/rentals/partner-bookings/:id/status', authenticateToken, async (req, res) => {
       const role = req.user?.role;
       if (role !== 'rental' && role !== 'admin') {
@@ -5359,16 +5372,30 @@ out body 300;`;
       const { id } = req.params;
       const { status } = req.body;
 
-      const booking = rentalBookingsStore.find(b => b.id === id || b.booking_id === id);
-      if (booking) booking.status = status || booking.status;
-
       try {
         const conn = await pool.getConnection();
+        if (role === 'rental') {
+          const approved = await ensurePartnerApproved(conn, req.user.userId, req.user.email);
+          if (!approved) {
+            conn.release();
+            return res.status(403).json({ message: 'Pending rental partners cannot manage bookings until approved.' });
+          }
+          const [bRows] = await conn.execute('SELECT vendor_user_id FROM rental_bookings WHERE id = ? OR booking_id = ?', [id, id]);
+          if (bRows.length === 0) {
+            conn.release();
+            return res.status(404).json({ message: 'Rental booking not found' });
+          }
+          if (bRows[0].vendor_user_id !== req.user.userId) {
+            conn.release();
+            return res.status(403).json({ message: 'You can only update bookings for your own fleet' });
+          }
+        }
         await conn.execute('UPDATE rental_bookings SET status = ? WHERE id = ? OR booking_id = ?', [status, id, id]);
         conn.release();
-      } catch (err) { }
-
-      res.json({ success: true, status });
+        return res.json({ success: true, status });
+      } catch (err) {
+        return res.status(500).json({ message: 'Failed to update rental booking status' });
+      }
     });
 
     // Admin: GET All Rental Bookings (Protected)
@@ -5431,32 +5458,50 @@ out body 300;`;
       }
     ];
 
-    // GET All Vendor Listings (real TiDB rows; optional ?status=Active filter for live website display)
+    // GET Vendor Listings (Admin sees all incl. documents & pending; Public/non-admin sees Active public listings only)
     router.get('/vendors/listings', async (req, res) => {
-      const statusFilter = req.query.status;
+      const optUser = getOptionalUser(req);
+      const isAdmin = optUser?.role === 'admin';
+      const statusFilter = isAdmin ? req.query.status : 'Active';
       try {
         const conn = await pool.getConnection();
         const sql = statusFilter
           ? 'SELECT * FROM vendor_listings WHERE status = ? ORDER BY created_at DESC'
           : 'SELECT * FROM vendor_listings ORDER BY created_at DESC';
-        const [rows] = await conn.execute(sql, statusFilter ? [statusFilter] : []);
+        const rows = await conn.execute(sql, statusFilter ? [statusFilter] : []);
         conn.release();
-        return res.json(rows || []);
+        const normalized = (rows[0] || []).map((r) => {
+          if (!isAdmin) {
+            const { documents_json, rejection_reason, email, ...publicFields } = r;
+            return publicFields;
+          }
+          let parsedDocs = {};
+          try {
+            parsedDocs = typeof r.documents_json === 'string' && r.documents_json ? JSON.parse(r.documents_json) : {};
+          } catch {}
+          return { ...r, documents: parsedDocs };
+        });
+        return res.json(normalized);
       } catch (err) {
-        const list = statusFilter
+        console.warn('[Vendors listings query error]:', err.message);
+        const list = (statusFilter
           ? vendorListingsStore.filter(v => v.status === statusFilter)
-          : vendorListingsStore;
+          : vendorListingsStore).map((v) => {
+            if (isAdmin) return v;
+            const { documents, email, ...pub } = v;
+            return pub;
+          });
         return res.json(list);
       }
     });
 
-    // Shack & Dining Partner: Real-Time Dashboard Summary (scoped by partner unless Admin)
+    // Local Business Partner: Real-Time Dashboard Summary (strictly scoped by owner unless Admin)
     router.get('/vendors/dashboard-summary', authenticateToken, async (req, res) => {
       const role = req.user?.role;
       const userId = req.user?.userId;
       const userEmail = (req.user?.email || '').toLowerCase().trim();
       if (role !== 'vendor' && role !== 'admin') {
-        return res.status(403).json({ message: 'Shack / Vendor access required' });
+        return res.status(403).json({ message: 'Local Business Partner access required' });
       }
       try {
         const conn = await pool.getConnection();
@@ -5470,31 +5515,38 @@ out body 300;`;
           ? await conn.execute('SELECT * FROM marketplace_products ORDER BY created_at DESC')
           : await conn.execute('SELECT * FROM marketplace_products WHERE vendor_user_id = ? ORDER BY created_at DESC', [userId]);
         await ensurePaymentTransactionsTable(conn);
-        const [orders] = await conn.execute(
+        const [allOrders] = await conn.execute(
           "SELECT * FROM payment_transactions WHERE category = 'culinary' ORDER BY created_at DESC LIMIT 50"
         );
+        const myTitles = new Set((listings || []).map((l) => String(l.title || '').toLowerCase().trim()).filter(Boolean));
+        const scopedOrders = role === 'admin'
+          ? (allOrders || [])
+          : (allOrders || []).filter((o) => {
+              const t = String(o.title || '').toLowerCase();
+              return Array.from(myTitles).some((mt) => mt && t.includes(mt));
+            });
         const [enquiries] = role === 'admin'
           ? await conn.execute('SELECT * FROM business_enquiries ORDER BY created_at DESC LIMIT 50')
           : await conn.execute('SELECT * FROM business_enquiries WHERE partner_user_id = ? ORDER BY created_at DESC LIMIT 50', [userId]);
         conn.release();
-        const totalRevenue = (orders || []).reduce((sum, o) => sum + Number(o.amount || 0), 0);
+        const totalRevenue = scopedOrders.reduce((sum, o) => sum + Number(o.amount || 0), 0);
         return res.json({
           listings: listings || [],
           products: products || [],
           enquiries: enquiries || [],
-          orders: (orders || []).map(o => ({
+          orders: scopedOrders.map(o => ({
             ...o,
             details: o.details_json ? (() => { try { return JSON.parse(o.details_json); } catch { return {}; } })() : {}
           })),
           totalRevenue,
-          totalOrders: (orders || []).length
+          totalOrders: scopedOrders.length
         });
       } catch (err) {
-        return res.json({ listings: [], products: [], enquiries: [], orders: [], totalRevenue: 0, totalOrders: 0 });
+        return res.status(500).json({ message: 'Failed to load local business summary' });
       }
     });
 
-    // Shack Partner: Toggle open / seasonal pause ONLY for own approved listings
+    // Local Business Partner: Toggle open / seasonal pause ONLY for own approved listings
     router.put('/vendors/listings/:id/status', authenticateToken, async (req, res) => {
       const role = req.user?.role;
       if (role !== 'vendor' && role !== 'admin') {
@@ -5508,20 +5560,24 @@ out body 300;`;
       try {
         const conn = await pool.getConnection();
         const [rows] = await conn.execute('SELECT status, vendor_user_id FROM vendor_listings WHERE id = ?', [id]);
-        if (rows.length > 0) {
-          if (role !== 'admin' && rows[0].vendor_user_id && rows[0].vendor_user_id !== req.user.userId) {
-            conn.release();
-            return res.status(403).json({ message: 'You can only update your own listing status' });
-          }
-          if (rows[0].status === 'Pending Review' && role !== 'admin') {
-            conn.release();
-            return res.status(403).json({ message: 'Listing must be approved by Admin first' });
-          }
+        if (rows.length === 0) {
+          conn.release();
+          return res.status(404).json({ message: 'Listing not found' });
+        }
+        if (role !== 'admin' && rows[0].vendor_user_id !== req.user.userId) {
+          conn.release();
+          return res.status(403).json({ message: 'You can only update your own listing status' });
+        }
+        if (rows[0].status !== 'Active' && rows[0].status !== 'Seasonal Pause' && role !== 'admin') {
+          conn.release();
+          return res.status(403).json({ message: 'Listing must be approved by an Administrator first' });
         }
         await conn.execute('UPDATE vendor_listings SET status = ? WHERE id = ?', [status, id]);
         conn.release();
-      } catch (err) { }
-      res.json({ success: true, id, status });
+        return res.json({ success: true, id, status });
+      } catch (err) {
+        return res.status(500).json({ message: 'Failed to update listing status' });
+      }
     });
 
     // POST Register Vendor / Submit Listing (authenticated partner or open submission tied to user if signed in)
@@ -5587,43 +5643,53 @@ out body 300;`;
     // PUT Admin Approve Vendor Listing (Protected + Audit Logged)
     router.put('/admin/vendors/listings/:id/approve', authenticateToken, verifyAdmin, async (req, res) => {
       const { id } = req.params;
+      const tier = req.body?.verificationTier === 'Community Vouched' ? 'Community Vouched' : 'Platform Verified';
       const item = vendorListingsStore.find(v => v.id === id);
       if (item) {
         item.status = 'Active';
-        item.verification_tier = 'Platform Verified';
+        item.verification_tier = tier;
+        item.rejection_reason = null;
       }
 
       try {
         const conn = await pool.getConnection();
         await conn.execute(
-          "UPDATE vendor_listings SET status = 'Active', verification_tier = 'Platform Verified' WHERE id = ?",
-          [id]
+          "UPDATE vendor_listings SET status = 'Active', verification_tier = ?, rejection_reason = NULL WHERE id = ?",
+          [tier, id]
         );
-        await logAdminAudit(conn, req.user.userId, 'APPROVE_VENDOR_LISTING', 'vendor_listing', id, null);
+        await logAdminAudit(conn, req.user.userId, 'APPROVE_VENDOR_LISTING', 'vendor_listing', id, tier);
         conn.release();
-      } catch (err) { }
-
-      res.json({ success: true, item });
+        return res.json({ success: true, id, status: 'Active', verification_tier: tier });
+      } catch (err) {
+        console.error('Approve vendor listing error:', err.message);
+        return res.status(500).json({ message: 'Failed to approve vendor listing' });
+      }
     });
 
     // PUT Admin Reject Vendor Listing (Protected + Audit Logged)
     router.put('/admin/vendors/listings/:id/reject', authenticateToken, verifyAdmin, async (req, res) => {
       const { id } = req.params;
-      const { rejectionReason } = req.body || {};
-      const index = vendorListingsStore.findIndex(v => v.id === id);
-      if (index !== -1) vendorListingsStore.splice(index, 1);
+      const reason = String(req.body?.rejectionReason || 'Rejected during verification review').trim();
+      const item = vendorListingsStore.find(v => v.id === id);
+      if (item) {
+        item.status = 'Rejected';
+        item.verification_tier = 'Rejected';
+        item.rejection_reason = reason;
+      }
 
       try {
         const conn = await pool.getConnection();
         await conn.execute(
-          "UPDATE vendor_listings SET status = 'Rejected', rejection_reason = ? WHERE id = ?",
-          [rejectionReason || 'Rejected during verification review', id]
+          "UPDATE vendor_listings SET status = 'Rejected', verification_tier = 'Rejected', rejection_reason = ? WHERE id = ?",
+          [reason, id]
         );
-        await logAdminAudit(conn, req.user.userId, 'REJECT_VENDOR_LISTING', 'vendor_listing', id, rejectionReason || null);
+        await logAdminAudit(conn, req.user.userId, 'REJECT_VENDOR_LISTING', 'vendor_listing', id, reason);
         conn.release();
-      } catch (err) { }
-
-      res.json({ success: true, message: 'Vendor listing rejected' });
+        return res.json({ success: true, id, status: 'Rejected', rejectionReason: reason });
+      } catch (err) {
+        console.error('Reject vendor listing error:', err.message);
+        return res.status(500).json({ message: 'Failed to reject vendor listing' });
+      }
     });
 
     // --- UNIFIED RAZORPAY PAYMENT GATEWAY & PAYMENT HISTORY ---

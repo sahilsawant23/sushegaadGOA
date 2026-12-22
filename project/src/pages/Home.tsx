@@ -8,6 +8,7 @@ import Destinations from '../components/home/Destinations';
 import Testimonials from '../components/home/Testimonials';
 import EventsSlider from '../components/home/EventsSlider';
 import RentalBanner from '../components/home/RentalBanner';
+import { useAuth } from '../context/AuthContext';
 
 const COMMUNITY_PILLARS = [
   { title: 'Discover Local Businesses', desc: 'Shacks, eateries, transport & rural operators across all 12 talukas.', to: '/discover', icon: Store, color: 'text-blue-600 bg-blue-50 dark:bg-blue-950/50' },
@@ -21,6 +22,7 @@ const COMMUNITY_PILLARS = [
 ];
 
 const Home: React.FC = () => {
+  const { state: authState } = useAuth();
   return (
     <div className="relative">
       <SEO
@@ -44,13 +46,15 @@ const Home: React.FC = () => {
                 Go beyond commercial tourist hubs. Discover locally owned enterprises, women-led self-help groups, and rural hosts with free, fair organic visibility.
               </p>
             </div>
-            <Link
-              to="/vendor/register"
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
-            >
-              <HeartHandshake className="h-4 w-4" />
-              <span>Become a Local Partner — Free</span>
-            </Link>
+            {!authState.isAuthenticated && (
+              <Link
+                to="/vendor/register"
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shrink-0"
+              >
+                <HeartHandshake className="h-4 w-4" />
+                <span>Partner With Us — Free</span>
+              </Link>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">

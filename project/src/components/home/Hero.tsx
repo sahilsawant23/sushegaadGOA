@@ -2,9 +2,11 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import { Search, Calendar, Users, MapPin, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
+import { useAuth } from '../../context/AuthContext';
 
 const Hero: React.FC = () => {
   const navigate = useNavigate();
+  const { state: authState } = useAuth();
   const [searchQuery, setSearchQuery] = useState('');
   const [checkInDate, setCheckInDate] = useState('');
   const [guests, setGuests] = useState('2');
@@ -59,13 +61,15 @@ const Hero: React.FC = () => {
               Discover Local Goa
             </Link>
 
-            <Link
-              to="/vendor/register"
-              className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
-            >
-              <Sparkles className="h-4 w-4" />
-              List Your Business — Free
-            </Link>
+            {!authState.isAuthenticated && (
+              <Link
+                to="/vendor/register"
+                className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-md flex items-center gap-2 transition-all hover:-translate-y-0.5"
+              >
+                <Sparkles className="h-4 w-4" />
+                Partner With Us — Free
+              </Link>
+            )}
 
             <Link
               to="/ai-planner"

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { API_BASE_URL } from '../config';
+import { API_BASE_URL, getImageUrl } from '../config';
 import { useAuth } from '../context/AuthContext';
+import EnquiryModal from '../components/common/EnquiryModal';
 import { 
   Bike, 
   MapPin, 
@@ -33,6 +34,8 @@ import { toast } from 'react-hot-toast';
 export const Rentals: React.FC = () => {
   const { state: authState } = useAuth();
   const [livePartnerVehicles, setLivePartnerVehicles] = useState<RentalVehicle[]>([]);
+  const [approvedTransportPartners, setApprovedTransportPartners] = useState<any[]>([]);
+  const [enquiryPartner, setEnquiryPartner] = useState<any | null>(null);
 
   // Search & Filter State
   const [selectedHub, setSelectedHub] = useState<string>('calangute-hub');
@@ -86,15 +89,29 @@ export const Rentals: React.FC = () => {
     return diffDays > 0 ? diffDays : 1;
   }, [pickupDate, dropoffDate]);
 
-  // Fetch live partner-added vehicles from TiDB in real time
+  // Fetch live partner-added vehicles & verified transport operators from TiDB in real time
   useEffect(() => {
     const fetchVehicles = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/rentals/vehicles`);
+        const [res, vendorRes] = await Promise.all([
+          fetch(`${API_BASE_URL}/rentals/vehicles`),
+          fetch(`${API_BASE_URL}/vendors/listings?status=Active`)
+        ]);
         if (res.ok) {
           const data = await res.json();
           if (Array.isArray(data)) {
             setLivePartnerVehicles(data);
+          }
+        }
+        if (vendorRes.ok) {
+          const vRows = await vendorRes.json();
+          if (Array.isArray(vRows)) {
+            setApprovedTransportPartners(
+              vRows.filter((v: any) => {
+                const t = String(v.type || '').toLowerCase();
+                return t.includes('rental') || t.includes('transport') || t.includes('vehicle') || t.includes('scooter') || t.includes('car');
+              })
+            );
           }
         }
       } catch {}
@@ -520,6 +537,45 @@ export const Rentals: React.FC = () => {
           </div>
         )}
 
+        {/* Verified Local Transport Partners from Admin Approval */}
+        {approvedTransportPartners.length > 0 && (
+          <div className="mb-16 bg-white dark:bg-gray-800 rounded-2xl p-6 border border-gray-200 dark:border-gray-700 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-5">
+              <div>
+                <h2 className="text-xl font-bold text-gray-900 dark:text-white">Verified Local Transport &amp; Fleet Partners</h2>
+                <p className="text-xs text-gray-500 dark:text-gray-400">Approved Goan rental operators &amp; local mobility providers across talukas.</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {approvedTransportPartners.map((tp) => (
+                <div key={tp.id} className="rounded-xl border border-gray-200 dark:border-gray-700 p-4 bg-gray-50 dark:bg-gray-900/50 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    {tp.image_url && (
+                      <img src={getImageUrl(tp.image_url)} alt={tp.title} className="w-full h-36 object-cover rounded-lg mb-2" />
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                        {tp.verification_tier || 'Platform Verified'}
+                      </span>
+                      <span className="text-xs text-gray-500">{tp.taluka || tp.location}</span>
+                    </div>
+                    <h3 className="font-bold text-base text-gray-900 dark:text-white">{tp.title}</h3>
+                    <p className="text-xs text-gray-600 dark:text-gray-300">{tp.description || `${tp.type} at ${tp.location}`}</p>
+                    <p className="text-xs font-semibold text-blue-600 dark:text-blue-400">{tp.price_range || tp.capacity_inventory || 'Contact for local rates'}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setEnquiryPartner(tp)}
+                    className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-bold transition"
+                  >
+                    Enquire Direct with Partner
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Safety & Legal Guidelines Banner */}
         <div className="bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 rounded-2xl p-6 mb-16">
           <div className="flex items-center gap-2 mb-4">
@@ -813,6 +869,16 @@ export const Rentals: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {enquiryPartner && (
+        <EnquiryModal
+          isOpen={Boolean(enquiryPartner)}
+          onClose={() => setEnquiryPartner(null)}
+          targetType="vendor"
+          targetId={String(enquiryPartner.id)}
+          targetName={enquiryPartner.title}
+        />
       )}
     </div>
   );

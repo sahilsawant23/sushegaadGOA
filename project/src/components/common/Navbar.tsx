@@ -47,8 +47,7 @@ const Navbar: React.FC = () => {
         { name: 'Local Guides', path: '/guides' },
         { name: 'Village & Farm Experiences', path: '/experiences' },
         { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
-        { name: 'Eco & Responsible Tourism', path: '/eco-tourism' },
-        { name: 'List Your Business — Free', path: '/vendor/register' }
+        { name: 'Eco & Responsible Tourism', path: '/eco-tourism' }
       ]
     },
     { name: 'Marketplace', path: '/marketplace' },
@@ -87,8 +86,7 @@ const Navbar: React.FC = () => {
         { name: 'Local Guides', path: '/guides' },
         { name: 'Village & Farm Experiences', path: '/experiences' },
         { name: 'Marketplace', path: '/marketplace' },
-        { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
-        { name: 'List Your Business — Free', path: '/vendor/register' }
+        { name: 'Home Dining & Culinary', path: '/culinary-experiences' }
       ]
     },
     {
@@ -230,19 +228,19 @@ const Navbar: React.FC = () => {
                           to="/admin/dashboard"
                           className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700"
                         >
-                          Admin Control Center
+                          Administrator Dashboard
                         </Link>
                       </>
                     ) : state.profile?.role === 'guide' ? (
                       <>
                         <Link to="/guide/dashboard" className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700">
-                          Guide Dashboard
+                          Local Guide Dashboard
                         </Link>
                       </>
                     ) : state.profile?.role === 'rental' ? (
                       <>
                         <Link to="/rental/dashboard" className="block px-4 py-2 text-sm text-blue-600 dark:text-blue-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700">
-                          Car &amp; Bike Rental Hub
+                          Rental Partner Dashboard
                         </Link>
                       </>
                     ) : state.profile?.role === 'vendor' ? (
@@ -251,7 +249,7 @@ const Navbar: React.FC = () => {
                           to="/shack/dashboard"
                           className="block px-4 py-2 text-sm text-emerald-600 dark:text-emerald-400 font-semibold hover:bg-gray-100 dark:hover:bg-gray-700"
                         >
-                          Shack &amp; Restaurant Hub
+                          Local Business Dashboard
                         </Link>
                       </>
                     ) : (
@@ -260,7 +258,7 @@ const Navbar: React.FC = () => {
                           to="/dashboard"
                           className="block px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700"
                         >
-                          Dashboard
+                          Tourist Dashboard
                         </Link>
                         <Link
                           to="/profile"
@@ -387,14 +385,14 @@ const Navbar: React.FC = () => {
                   className="block px-3 py-2 rounded-md text-base font-semibold text-blue-600 dark:text-blue-400 hover:bg-gray-50 dark:hover:bg-gray-700"
                 >
                   {state.isAdmin
-                    ? 'Admin Control Center'
+                    ? 'Administrator Dashboard'
                     : state.profile?.role === 'guide'
-                    ? 'Guide Dashboard'
+                    ? 'Local Guide Dashboard'
                     : state.profile?.role === 'rental'
-                    ? 'Car & Bike Rental Hub'
+                    ? 'Rental Partner Dashboard'
                     : state.profile?.role === 'vendor'
-                    ? 'Shack & Restaurant Hub'
-                    : 'Dashboard'}
+                    ? 'Local Business Dashboard'
+                    : 'Tourist Dashboard'}
                 </Link>
                 {(!state.profile?.role || state.profile?.role === 'user') && !state.isAdmin && (
                   <>

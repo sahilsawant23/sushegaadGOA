@@ -157,6 +157,7 @@ async function ensureCommunitySchema(conn) {
   await ensureColumn(conn, colsMap, 'vendor_listings', 'operating_hours', "ALTER TABLE vendor_listings ADD COLUMN operating_hours VARCHAR(100) DEFAULT '9:00 AM - 9:00 PM'");
   await ensureColumn(conn, colsMap, 'vendor_listings', 'allow_public_contact', 'ALTER TABLE vendor_listings ADD COLUMN allow_public_contact BOOLEAN DEFAULT TRUE');
   await safeAlter(conn, "ALTER TABLE marketplace_orders ADD COLUMN fulfillment_status VARCHAR(50) DEFAULT 'Confirmed'");
+  await safeAlter(conn, "ALTER TABLE rental_bookings ADD COLUMN vendor_user_id INT NULL");
 
   await conn.execute(`
     CREATE TABLE IF NOT EXISTS consent_logs (
@@ -461,6 +462,17 @@ function createCommunityRouter({
       let userId;
       let effectiveRole = assignedRole;
 
+      const cleanOwner = String(ownerName).trim().slice(0, 250);
+      const cleanPhone = phone ? String(phone).trim().slice(0, 50) : null;
+      const cleanLocation = String(location).trim().slice(0, 100);
+      const cleanListingLocation = String(location).trim().slice(0, 250);
+      const cleanTaluka = taluka ? String(taluka).trim().slice(0, 100) : null;
+      const cleanVillage = village ? String(village).trim().slice(0, 120) : null;
+      const cleanPriceRange = priceRange ? String(priceRange).trim().slice(0, 100) : null;
+      const cleanLicense = (licenseNumber ? String(licenseNumber).trim() : 'SELF-DECLARED-PENDING').slice(0, 100);
+      const cleanCapacity = (capacityOrInventory ? String(capacityOrInventory).trim() : 'Standard Local Operator').slice(0, 100);
+      const cleanOwnership = (ownershipType ? String(ownershipType).trim() : 'Independent Local').slice(0, 80);
+
       if (existing.length > 0) {
         const validPw = await bcrypt.compare(password, existing[0].password_hash);
         if (!validPw) {
@@ -469,13 +481,16 @@ function createCommunityRouter({
         userId = existing[0].id;
         effectiveRole = existing[0].role === 'user' ? assignedRole : existing[0].role;
         if (existing[0].role === 'user') {
-          await conn.execute('UPDATE users SET role = ?, phone = COALESCE(phone, ?), location = COALESCE(location, ?) WHERE id = ?', [effectiveRole, phone || null, location, userId]);
+          await conn.execute(
+            'UPDATE users SET role = ?, phone = COALESCE(phone, ?), location = COALESCE(location, ?) WHERE id = ?',
+            [effectiveRole, cleanPhone, cleanLocation, userId]
+          );
         }
       } else {
         const passwordHash = await bcrypt.hash(password, 10);
         const [ins] = await conn.execute(
           'INSERT INTO users (full_name, email, password_hash, role, phone, location, created_at) VALUES (?, ?, ?, ?, ?, ?, NOW())',
-          [ownerName.trim(), cleanEmail, passwordHash, assignedRole, phone || null, location]
+          [cleanOwner, cleanEmail, passwordHash, assignedRole, cleanPhone, cleanLocation]
         );
         userId = ins.insertId;
       }
@@ -488,21 +503,21 @@ function createCommunityRouter({
         [
           listingId,
           userId,
-          businessName.trim(),
+          String(businessName).trim().slice(0, 250),
           listingType,
-          location.trim(),
-          taluka || null,
-          village || null,
+          cleanListingLocation,
+          cleanTaluka,
+          cleanVillage,
           description || null,
-          priceRange || null,
-          imageUrl || null,
-          ownershipType || 'Independent Local',
+          cleanPriceRange,
+          imageUrl ? String(imageUrl).trim().slice(0, 500) : null,
+          cleanOwnership,
           womenLed ? 1 : 0,
-          ownerName.trim(),
+          cleanOwner,
           cleanEmail,
-          phone || null,
-          licenseNumber || 'SELF-DECLARED-PENDING',
-          capacityOrInventory || 'Standard Local Operator',
+          cleanPhone,
+          cleanLicense,
+          cleanCapacity,
           JSON.stringify(documents || {})
         ]
       );
@@ -522,17 +537,43 @@ function createCommunityRouter({
       });
     } catch (err) {
       console.error('Vendor onboarding error:', err.message);
-      return res.status(500).json({ message: 'Failed to submit partner registration' });
+      const isDbDown = /ECONNREFUSED|ETIMEDOUT|ENOTFOUND|PROTOCOL_CONNECTION_LOST|secure connection|Access denied/i.test(err.message || '');
+      return res.status(500).json({
+        message: isDbDown
+          ? 'Database connection error on server. Please verify TiDB environment variables and SSL settings.'
+          : 'Failed to submit partner registration'
+      });
     } finally {
       if (conn) conn.release();
     }
   });
 
-  // 4. Vendor Listing Edit & Delete (Scoped by ownership or admin)
+  // 4. Partner Application Status & Vendor Listing Edit/Delete (Scoped by ownership or admin)
+  router.get('/vendors/my-applications', authenticateToken, async (req, res) => {
+    const role = req.user?.role;
+    if (!['vendor', 'rental', 'admin'].includes(role)) {
+      return res.status(403).json({ message: 'Partner access required' });
+    }
+    const userEmail = String(req.user?.email || '').toLowerCase().trim();
+    let conn = null;
+    try {
+      conn = await pool.getConnection();
+      const [rows] = await conn.execute(
+        'SELECT * FROM vendor_listings WHERE vendor_user_id = ? OR LOWER(TRIM(email)) = ? ORDER BY created_at DESC',
+        [req.user.userId, userEmail]
+      );
+      return res.json(rows || []);
+    } catch (err) {
+      return res.status(500).json({ message: 'Failed to load partner applications' });
+    } finally {
+      if (conn) conn.release();
+    }
+  });
+
   router.put('/vendors/listings/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
     const role = req.user?.role;
-    if (role !== 'vendor' && role !== 'admin') {
+    if (!['vendor', 'rental', 'admin'].includes(role)) {
       return res.status(403).json({ message: 'Partner or Admin access required' });
     }
     const { title, type, location, taluka, village, description, priceRange, capacityOrInventory, imageUrl, ownershipType, womenLed } = req.body;
@@ -541,7 +582,7 @@ function createCommunityRouter({
       conn = await pool.getConnection();
       const [rows] = await conn.execute('SELECT vendor_user_id FROM vendor_listings WHERE id = ?', [id]);
       if (rows.length === 0) return res.status(404).json({ message: 'Listing not found' });
-      if (role !== 'admin' && rows[0].vendor_user_id && rows[0].vendor_user_id !== req.user.userId) {
+      if (role !== 'admin' && rows[0].vendor_user_id !== req.user.userId) {
         return res.status(403).json({ message: 'You can only edit your own listings' });
       }
       await conn.execute(
@@ -582,6 +623,74 @@ function createCommunityRouter({
     }
   });
 
+  // Resubmit a Rejected (or Pending) listing for Admin review
+  router.put('/vendors/listings/:id/resubmit', authenticateToken, async (req, res) => {
+    const { id } = req.params;
+    const role = req.user?.role;
+    if (!['vendor', 'rental', 'admin'].includes(role)) {
+      return res.status(403).json({ message: 'Partner or Admin access required' });
+    }
+    const {
+      title, name, type, category, location, taluka, village,
+      description, priceRange, price_range, price, capacityOrInventory, imageUrl, image, ownershipType, womenLed
+    } = req.body;
+    const resolvedTitle = title ?? name ?? null;
+    const resolvedType = type ?? category ?? null;
+    const resolvedPrice = priceRange ?? price_range ?? (price !== undefined && price !== null && price !== '' ? String(price) : null);
+    const resolvedImage = imageUrl ?? image ?? null;
+    let conn = null;
+    try {
+      conn = await pool.getConnection();
+      const [rows] = await conn.execute('SELECT id, vendor_user_id, status FROM vendor_listings WHERE id = ?', [id]);
+      if (rows.length === 0) return res.status(404).json({ message: 'Listing not found' });
+      if (role !== 'admin' && rows[0].vendor_user_id !== req.user.userId) {
+        return res.status(403).json({ message: 'You can only resubmit your own listings' });
+      }
+      await conn.execute(
+        `UPDATE vendor_listings
+         SET title = COALESCE(?, title),
+             type = COALESCE(?, type),
+             location = COALESCE(?, location),
+             taluka = COALESCE(?, taluka),
+             village = COALESCE(?, village),
+             description = COALESCE(?, description),
+             price_range = COALESCE(?, price_range),
+             capacity_inventory = COALESCE(?, capacity_inventory),
+             image_url = COALESCE(?, image_url),
+             ownership_type = COALESCE(?, ownership_type),
+             women_led = COALESCE(?, women_led),
+             status = 'Pending Review',
+             verification_tier = 'Pending Verification',
+             rejection_reason = NULL
+         WHERE id = ?`,
+        [
+          resolvedTitle || null,
+          resolvedType || null,
+          location || null,
+          taluka || null,
+          village || null,
+          description || null,
+          resolvedPrice || null,
+          capacityOrInventory || null,
+          resolvedImage || null,
+          ownershipType || null,
+          womenLed !== undefined ? (womenLed ? 1 : 0) : null,
+          id
+        ]
+      );
+      return res.json({
+        success: true,
+        status: 'Pending Review',
+        message: 'Listing updated and resubmitted for Admin approval.'
+      });
+    } catch (err) {
+      console.error('Resubmit vendor listing error:', err.message);
+      return res.status(500).json({ message: 'Failed to resubmit listing' });
+    } finally {
+      if (conn) conn.release();
+    }
+  });
+
   router.delete('/vendors/listings/:id', authenticateToken, async (req, res) => {
     const { id } = req.params;
     const role = req.user?.role;
@@ -593,7 +702,7 @@ function createCommunityRouter({
       conn = await pool.getConnection();
       const [rows] = await conn.execute('SELECT vendor_user_id FROM vendor_listings WHERE id = ?', [id]);
       if (rows.length === 0) return res.status(404).json({ message: 'Listing not found' });
-      if (role !== 'admin' && rows[0].vendor_user_id && rows[0].vendor_user_id !== req.user.userId) {
+      if (role !== 'admin' && rows[0].vendor_user_id !== req.user.userId) {
         return res.status(403).json({ message: 'You can only delete your own listings' });
       }
       await conn.execute('DELETE FROM vendor_listings WHERE id = ?', [id]);
@@ -845,7 +954,7 @@ function createCommunityRouter({
 
   router.post('/marketplace/products', authenticateToken, async (req, res) => {
     if (!['vendor', 'admin'].includes(req.user.role)) {
-      return res.status(403).json({ message: 'Partner or Admin access required' });
+      return res.status(403).json({ message: 'Local Business Partner or Admin access required' });
     }
     const { title, artisanName, taluka, originVillage, category, price, stock, image, story, womenLed, ecoCertified } = req.body;
     if (!title || !artisanName || !price || Number(price) <= 0) {
@@ -856,6 +965,15 @@ function createCommunityRouter({
     let conn = null;
     try {
       conn = await pool.getConnection();
+      if (!isAdmin) {
+        const [apps] = await conn.execute(
+          'SELECT status FROM vendor_listings WHERE vendor_user_id = ? OR LOWER(TRIM(email)) = ?',
+          [req.user.userId, String(req.user.email || '').toLowerCase().trim()]
+        );
+        if (apps.length > 0 && !apps.some((a) => a.status === 'Active')) {
+          return res.status(403).json({ message: 'Pending business partners cannot publish marketplace products until verified by an Administrator.' });
+        }
+      }
       await conn.execute(
         `INSERT INTO marketplace_products
          (id, vendor_user_id, title, artisan_name, taluka, origin_village, location, category, price, stock, image, story, women_led, eco_certified, status, verification_tier)
@@ -1158,11 +1276,23 @@ function createCommunityRouter({
         "SELECT * FROM marketplace_products WHERE status = 'Active'"
       );
 
+      const classifyVendorKind = (typeStr) => {
+        const t = String(typeStr || '').toLowerCase();
+        if (t.includes('homestay') || t.includes('guesthouse')) return 'homestay';
+        if (t.includes('artisan') || t.includes('handicraft') || t.includes('shg') || t.includes('potter') || t.includes('weaver') || t.includes('kunbi')) return 'artisan';
+        if (t.includes('water') || t.includes('kayak') || t.includes('boat')) return 'watersports';
+        if (t.includes('rental') || t.includes('transport') || t.includes('vehicle') || t.includes('scooter') || t.includes('car')) return 'rental';
+        if (t.includes('shack')) return 'shack';
+        if (t.includes('restaurant') || t.includes('dining') || t.includes('bakery') || t.includes('culinary') || t.includes('cafe') || t.includes('eatery')) return 'dining';
+        if (t.includes('farm') || t.includes('village') || t.includes('experience') || t.includes('agro') || t.includes('spice') || t.includes('rural') || t.includes('eco') || t.includes('cultural')) return 'experience';
+        return 'business';
+      };
+
       const unified = [
         ...(vendors || []).map((v) => ({
           id: `vendor-${v.id}`,
           sourceId: String(v.id),
-          kind: String(v.type || '').toLowerCase().includes('homestay') ? 'homestay' : String(v.type || '').toLowerCase().includes('farm') || String(v.type || '').toLowerCase().includes('experience') ? 'experience' : 'business',
+          kind: classifyVendorKind(v.type),
           name: v.title,
           category: v.type,
           ownerName: v.owner_name || 'Goan Host',
@@ -1237,7 +1367,11 @@ function createCommunityRouter({
       }
       if (category && category !== 'All') {
         const cq = String(category).toLowerCase();
-        list = list.filter((i) => i.kind === cq || String(i.category).toLowerCase().includes(cq));
+        if (cq === 'business') {
+          list = list.filter((i) => i.kind === 'shack' || i.kind === 'dining' || i.kind === 'business');
+        } else {
+          list = list.filter((i) => i.kind === cq);
+        }
       }
       if (ownershipType && ownershipType !== 'All') {
         const oq = String(ownershipType).toLowerCase();
@@ -1269,7 +1403,7 @@ function createCommunityRouter({
     try {
       conn = await pool.getConnection();
       const [rows] = await conn.execute(
-        "SELECT * FROM vendor_listings WHERE status = 'Active' AND LOWER(type) LIKE '%homestay%' ORDER BY created_at DESC"
+        "SELECT * FROM vendor_listings WHERE status = 'Active' AND LOWER(type) LIKE '%homestay%' AND LOWER(type) NOT LIKE '%shack%' AND LOWER(type) NOT LIKE '%farm%' AND LOWER(type) NOT LIKE '%artisan%' ORDER BY created_at DESC"
       );
       let list = rows || [];
       if (taluka && taluka !== 'All') {
@@ -1293,7 +1427,7 @@ function createCommunityRouter({
     try {
       conn = await pool.getConnection();
       const [rows] = await conn.execute(
-        "SELECT * FROM vendor_listings WHERE status = 'Active' AND (LOWER(type) LIKE '%farm%' OR LOWER(type) LIKE '%experience%' OR LOWER(type) LIKE '%artisan%' OR LOWER(type) LIKE '%water%' OR LOWER(type) LIKE '%cultural%') ORDER BY created_at DESC"
+        "SELECT * FROM vendor_listings WHERE status = 'Active' AND (LOWER(type) LIKE '%farm%' OR LOWER(type) LIKE '%village%' OR LOWER(type) LIKE '%agro%' OR LOWER(type) LIKE '%spice%' OR LOWER(type) LIKE '%rural%' OR LOWER(type) LIKE '%eco%' OR LOWER(type) LIKE '%cultural%') AND LOWER(type) NOT LIKE '%homestay%' AND LOWER(type) NOT LIKE '%artisan%' AND LOWER(type) NOT LIKE '%shack%' AND LOWER(type) NOT LIKE '%water%' AND LOWER(type) NOT LIKE '%rental%' AND LOWER(type) NOT LIKE '%restaurant%' ORDER BY created_at DESC"
       );
       let list = rows || [];
       if (taluka && taluka !== 'All') {
@@ -1321,11 +1455,12 @@ function createCommunityRouter({
     let conn = null;
     try {
       conn = await pool.getConnection();
-      const [rows] = await conn.execute('SELECT vendor_user_id FROM marketplace_products WHERE id = ?', [req.params.id]);
+      const [rows] = await conn.execute('SELECT vendor_user_id, status FROM marketplace_products WHERE id = ?', [req.params.id]);
       if (rows.length === 0) return res.status(404).json({ message: 'Product not found' });
-      if (req.user.role !== 'admin' && rows[0].vendor_user_id && rows[0].vendor_user_id !== req.user.userId) {
+      if (req.user.role !== 'admin' && rows[0].vendor_user_id !== req.user.userId) {
         return res.status(403).json({ message: 'You can only edit your own craft products' });
       }
+      const shouldResubmit = req.user.role !== 'admin' && rows[0].status === 'Rejected';
       await conn.execute(
         `UPDATE marketplace_products
          SET title = COALESCE(?, title),
@@ -1335,7 +1470,9 @@ function createCommunityRouter({
              category = COALESCE(?, category),
              taluka = COALESCE(?, taluka),
              origin_village = COALESCE(?, origin_village),
-             image = COALESCE(?, image)
+             image = COALESCE(?, image),
+             status = ${shouldResubmit ? "'Pending Review'" : 'status'},
+             verification_tier = ${shouldResubmit ? "'Pending Verification'" : 'verification_tier'}
          WHERE id = ?`,
         [
           title || null,
@@ -1409,6 +1546,17 @@ function createCommunityRouter({
     let conn = null;
     try {
       conn = await pool.getConnection();
+      if (req.user.role !== 'admin') {
+        const [myProds] = await conn.execute('SELECT id FROM marketplace_products WHERE vendor_user_id = ?', [req.user.userId]);
+        const myProdIds = new Set(myProds.map((p) => String(p.id)));
+        const [oRows] = await conn.execute('SELECT items_json FROM marketplace_orders WHERE order_ref = ?', [req.params.orderRef]);
+        if (oRows.length === 0) return res.status(404).json({ message: 'Order not found' });
+        let items = [];
+        try { items = JSON.parse(oRows[0].items_json || '[]'); } catch {}
+        if (!items.some((i) => myProdIds.has(String(i.id)))) {
+          return res.status(403).json({ message: 'You can only update fulfillment status for orders containing your own products' });
+        }
+      }
       await conn.execute('UPDATE marketplace_orders SET fulfillment_status = ? WHERE order_ref = ?', [fulfillmentStatus, req.params.orderRef]);
       return res.json({ success: true, fulfillmentStatus });
     } catch (err) {

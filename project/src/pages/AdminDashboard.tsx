@@ -150,6 +150,7 @@ const AdminDashboard: React.FC = () => {
 
   const [vendorListings, setVendorListings] = useState<any[]>([]);
   const [selectedVendorModal, setSelectedVendorModal] = useState<any | null>(null);
+  const [vendorRejectReason, setVendorRejectReason] = useState<string>('');
   const [selectedMessage, setSelectedMessage] = useState<Message | null>(null);
 
   const [showAdminAddVendorModal, setShowAdminAddVendorModal] = useState(false);
@@ -218,19 +219,37 @@ const AdminDashboard: React.FC = () => {
   useEffect(() => {
     const fetchRealtimeListings = async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/vendors/listings`);
+        const token = localStorage.getItem('token');
+        const res = await fetch(`${API_BASE_URL}/vendors/listings`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {}
+        });
         if (res.ok) {
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            const normalized = data.map((v: any) => ({
-              ...v,
-              ownerName: v.ownerName || v.owner_name || 'Goan Partner',
-              licenseNumber: v.licenseNumber || v.license_number || 'GOA-TSM-2026-REG',
-              capacityOrInventory: v.capacityOrInventory || v.capacity_inventory || '30 Units',
-              registeredAt:
-                v.registeredAt ||
-                (v.created_at ? new Date(v.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent')
-            }));
+          if (Array.isArray(data)) {
+            const normalized = data.map((v: any) => {
+              let parsedDocs: Record<string, string> = {};
+              try {
+                parsedDocs = v.documents && typeof v.documents === 'object'
+                  ? v.documents
+                  : (typeof v.documents_json === 'string' && v.documents_json ? JSON.parse(v.documents_json) : {});
+              } catch {}
+              return {
+                ...v,
+                documents: parsedDocs,
+                ownerName: v.ownerName || v.owner_name || 'Goan Partner',
+                licenseNumber: v.licenseNumber || v.license_number || 'SELF-DECLARED-PENDING',
+                capacityOrInventory: v.capacityOrInventory || v.capacity_inventory || 'Standard Local Operator',
+                verificationTier: v.verificationTier || v.verification_tier || 'Pending Verification',
+                rejectionReason: v.rejectionReason || v.rejection_reason || '',
+                taluka: v.taluka || '',
+                village: v.village || '',
+                ownershipType: v.ownershipType || v.ownership_type || 'Independent Local',
+                womenLed: Boolean(v.womenLed ?? v.women_led),
+                registeredAt:
+                  v.registeredAt ||
+                  (v.created_at ? new Date(v.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : 'Recent')
+              };
+            });
             setVendorListings(normalized);
             localStorage.setItem('goa_vendor_listings', JSON.stringify(normalized));
             return;
@@ -259,35 +278,60 @@ const AdminDashboard: React.FC = () => {
     };
   }, []);
 
-  const approveVendorListing = async (id: string) => {
+  const approveVendorListing = async (id: string, verificationTier: 'Platform Verified' | 'Community Vouched' = 'Platform Verified') => {
     try {
       const token = localStorage.getItem('token');
       const res = await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/approve`, {
         method: 'PUT',
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ verificationTier })
       });
-      if (!res.ok) throw new Error('Approval failed');
-    } catch {}
-    const updated = vendorListings.map((v) => v.id === id ? { ...v, status: 'Active' } : v);
-    setVendorListings(updated);
-    localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
-    window.dispatchEvent(new Event('goa_vendor_update'));
-    toast.success('Approved shack / vendor listing! It is now live on the website.');
+      if (!res.ok) {
+        toast.error('Server rejected approval request. Check admin session or DB.');
+        return;
+      }
+      const updated = vendorListings.map((v) =>
+        v.id === id ? { ...v, status: 'Active', verificationTier, rejectionReason: '' } : v
+      );
+      setVendorListings(updated);
+      localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
+      window.dispatchEvent(new Event('goa_vendor_update'));
+      toast.success(`Approved & verified (${verificationTier})! Listed live on website.`);
+    } catch {
+      toast.error('Network error while approving business listing');
+    }
   };
 
-  const rejectVendorListing = async (id: string) => {
+  const rejectVendorListing = async (id: string, reason?: string) => {
+    const finalReason = (reason || vendorRejectReason || 'Incomplete verification details').trim();
     try {
       const token = localStorage.getItem('token');
-      await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/reject`, {
+      const res = await fetch(`${API_BASE_URL}/admin/vendors/listings/${id}/reject`, {
         method: 'PUT',
-        headers: token ? { Authorization: `Bearer ${token}` } : {}
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {})
+        },
+        body: JSON.stringify({ rejectionReason: finalReason })
       });
-    } catch {}
-    const updated = vendorListings.filter((v) => v.id !== id);
-    setVendorListings(updated);
-    localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
-    window.dispatchEvent(new Event('goa_vendor_update'));
-    toast.error('Shack / vendor listing rejected.');
+      if (!res.ok) {
+        toast.error('Server could not update rejection status.');
+        return;
+      }
+      const updated = vendorListings.map((v) =>
+        v.id === id ? { ...v, status: 'Rejected', verificationTier: 'Rejected', rejectionReason: finalReason } : v
+      );
+      setVendorListings(updated);
+      setVendorRejectReason('');
+      localStorage.setItem('goa_vendor_listings', JSON.stringify(updated));
+      window.dispatchEvent(new Event('goa_vendor_update'));
+      toast.error('Business application marked as Rejected with reason sent to owner.');
+    } catch {
+      toast.error('Network error while rejecting listing');
+    }
   };
 
   const [showAddTour, setShowAddTour] = useState(false);
@@ -526,38 +570,46 @@ const AdminDashboard: React.FC = () => {
   };
 
   const menuItems = [
-    { id: 'overview' as const, icon: Clock, label: 'Overview' },
-    { id: 'impact' as const, icon: TrendingUp, label: 'Local Impact & Trust' },
-    { id: 'users' as const, icon: Users, label: 'User Directory' },
-    { id: 'bookings' as const, icon: Calendar, label: 'Bookings & Orders' },
-    { id: 'payments' as const, icon: CreditCard, label: 'Payments & Receipts' },
-    { id: 'rentals' as const, icon: Bike, label: 'Scooter & Car Rentals' },
-    { id: 'guides' as const, icon: Award, label: 'Guides & Verification' },
-    { id: 'vendors' as const, icon: Shield, label: 'Shack & Vendor Approvals' },
-    { id: 'messages' as const, icon: MessageSquare, label: 'Inbound Messages' },
-    { id: 'reviews' as const, icon: Star, label: 'User Reviews' },
-    { id: 'events' as const, icon: Sparkles, label: 'Manage Events' },
-    { id: 'settings' as const, icon: Settings, label: 'Admin Settings' }
+    { id: 'overview' as const, icon: Clock, label: 'Overview', group: 'Core & Analytics' },
+    { id: 'impact' as const, icon: TrendingUp, label: 'Local Impact & Trust', group: 'Core & Analytics' },
+    { id: 'bookings' as const, icon: Calendar, label: 'Bookings & Orders', group: 'Core & Analytics' },
+    { id: 'payments' as const, icon: CreditCard, label: 'Payments & Receipts', group: 'Core & Analytics' },
+    { id: 'vendors' as const, icon: Shield, label: 'Local Business Approvals', group: 'Partner Approvals' },
+    { id: 'guides' as const, icon: Award, label: 'Guides & Verification', group: 'Partner Approvals' },
+    { id: 'rentals' as const, icon: Bike, label: 'Scooter & Car Rentals', group: 'Partner Approvals' },
+    { id: 'users' as const, icon: Users, label: 'User Directory', group: 'Directory & System' },
+    { id: 'messages' as const, icon: MessageSquare, label: 'Inbound Messages', group: 'Directory & System' },
+    { id: 'reviews' as const, icon: Star, label: 'User Reviews', group: 'Directory & System' },
+    { id: 'events' as const, icon: Sparkles, label: 'Manage Events', group: 'Directory & System' },
+    { id: 'settings' as const, icon: Settings, label: 'Admin Settings', group: 'Directory & System' }
   ];
+
+  const menuGroups = ['Core & Analytics', 'Partner Approvals', 'Directory & System'] as const;
 
   const SidebarItem = ({ id, icon: Icon, label }: any) => {
     const isSelected = activeTab === id;
+    const pendingVendors = vendorListings.filter((l) => l.status === 'Pending Review').length;
     return (
       <button
         onClick={() => { setActiveTab(id); setMenuOpen(false); }}
-        className={`relative w-full flex items-center justify-between px-4 py-3 rounded-xl text-sm font-semibold transition-all duration-200 ${
+        className={`relative flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs font-semibold transition-all duration-200 ${
           isSelected
-            ? 'bg-blue-600 text-white shadow-sm'
-            : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 hover:text-blue-600 dark:hover:text-blue-400'
+            ? 'bg-indigo-600 text-white shadow-sm'
+            : 'text-slate-700 dark:text-slate-200 bg-slate-50/80 dark:bg-slate-900/60 hover:bg-indigo-50 dark:hover:bg-slate-700 hover:text-indigo-700 dark:hover:text-indigo-300 border border-slate-200/70 dark:border-slate-700'
         }`}
       >
-        <span className="flex items-center space-x-3">
-          <Icon size={18} className={isSelected ? 'text-white' : 'text-slate-400 dark:text-slate-500'} />
+        <span className="flex items-center gap-2 min-w-0">
+          <Icon size={15} className={isSelected ? 'text-white shrink-0' : 'text-slate-400 dark:text-slate-400 shrink-0'} />
           <span className="truncate">{label}</span>
         </span>
         {id === 'bookings' && bookings.length > 0 && (
-          <span className={`text-xs px-2 py-0.5 rounded-full font-bold ${isSelected ? 'bg-white/20 text-white' : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300'}`}>
+          <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-indigo-100 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300'}`}>
             {bookings.length}
+          </span>
+        )}
+        {id === 'vendors' && pendingVendors > 0 && (
+          <span className={`text-[11px] px-1.5 py-0.5 rounded-full font-bold shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300'}`}>
+            {pendingVendors}
           </span>
         )}
       </button>
@@ -617,120 +669,118 @@ const AdminDashboard: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 py-8 transition-colors duration-200">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
 
-        {/* Mobile Tab Switcher */}
-        <div className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 p-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center space-x-3">
-            <div className="h-10 w-10 bg-blue-600 text-white rounded-full flex items-center justify-center font-bold text-base">
-              {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'A'}
+        {/* Executive Command Header (Distinct from Tourist & Partner Portals) */}
+        <header className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-950 text-white border border-slate-800 shadow-lg p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-4 min-w-0">
+              <div className="h-12 w-12 rounded-xl bg-indigo-500/25 border border-indigo-400/50 text-white flex items-center justify-center font-black text-lg shrink-0">
+                {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'S'}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="font-extrabold text-white text-lg sm:text-xl truncate">
+                    {state.profile?.full_name || 'System Administrator'}
+                  </h1>
+                  <span className="text-[11px] bg-indigo-500/30 border border-indigo-400/40 text-indigo-100 px-2.5 py-0.5 rounded-full font-bold uppercase tracking-wider">
+                    Platform Admin
+                  </span>
+                </div>
+                <p className="text-xs text-slate-300 mt-1">
+                  Active Workspace: <span className="font-bold text-white">{activeMenuLabel}</span> • Sushegaad GOA Governance &amp; Moderation Center
+                </p>
+              </div>
             </div>
-            <div>
-              <h1 className="font-bold text-slate-900 dark:text-white text-sm">{state.profile?.full_name || 'Admin Hub'}</h1>
-              <p className="text-xs text-blue-600 dark:text-blue-400 font-semibold">{activeMenuLabel}</p>
+
+            <div className="flex flex-wrap items-center gap-2.5">
+              {pendingApprovalCount > 0 && (
+                <button
+                  onClick={() => setActiveTab('vendors')}
+                  className="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 text-xs font-bold transition"
+                >
+                  {pendingApprovalCount} Pending Approvals
+                </button>
+              )}
+              {activeTab === 'bookings' && (
+                <button
+                  onClick={handleExport}
+                  className="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 text-white px-3.5 py-2 rounded-xl transition text-xs font-bold border border-white/15"
+                >
+                  <FileDown size={15} />
+                  <span>Export Bookings</span>
+                </button>
+              )}
+              <button
+                onClick={() => setShowAddTour(true)}
+                className="flex items-center gap-1.5 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-xl transition text-xs font-bold shadow-sm"
+              >
+                <Plus size={15} />
+                <span>Create New Tour</span>
+              </button>
+              <button
+                onClick={async () => { await signOut(); navigate('/login'); }}
+                className="flex items-center gap-1.5 bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-400/30 px-3.5 py-2 rounded-xl text-xs font-bold transition"
+              >
+                <Power size={15} />
+                <span>Sign Out</span>
+              </button>
+              <button
+                onClick={() => setMenuOpen(!menuOpen)}
+                className="lg:hidden p-2 rounded-xl bg-white/10 text-white hover:bg-white/20 transition"
+                aria-label="Toggle admin menu"
+              >
+                {menuOpen ? <X size={20} /> : <Menu size={20} />}
+              </button>
             </div>
           </div>
-          <button
-            onClick={() => setMenuOpen(!menuOpen)}
-            className="p-2 rounded-xl bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-200 hover:bg-blue-50 hover:text-blue-600 transition-colors"
-            aria-label="Toggle admin menu"
-          >
-            {menuOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
+        </header>
 
+        {/* Mobile Grouped Navigation Drawer */}
         <AnimatePresence>
           {menuOpen && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className="lg:hidden mb-6 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md"
+              className="lg:hidden bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 overflow-hidden shadow-md p-4 space-y-4"
             >
-              <nav className="p-3 space-y-1">
-                {menuItems.map((item) => (
-                  <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-                ))}
-                <hr className="my-2 border-slate-200 dark:border-slate-700" />
-                <button
-                  onClick={async () => { await signOut(); navigate('/login'); }}
-                  className="w-full flex items-center space-x-3 px-4 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 text-sm font-semibold hover:bg-rose-50 dark:hover:bg-rose-950/30"
-                >
-                  <Power size={18} />
-                  <span>Sign Out</span>
-                </button>
-              </nav>
+              {menuGroups.map((group) => (
+                <div key={group} className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{group}</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {menuItems.filter((item) => item.group === group).map((item) => (
+                      <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+                    ))}
+                  </div>
+                </div>
+              ))}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Desktop Sidebar Card (Matching User Dashboard) */}
-          <aside className="hidden lg:block lg:col-span-3 lg:sticky lg:top-24 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm overflow-hidden">
-            <div className="p-5 bg-gradient-to-r from-blue-600 to-blue-700 text-white flex items-center space-x-3.5">
-              <div className="h-12 w-12 rounded-full bg-white/20 border-2 border-white/60 text-white flex items-center justify-center font-bold text-lg shrink-0">
-                {state.profile?.full_name ? state.profile.full_name.charAt(0).toUpperCase() : 'A'}
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-bold text-white truncate text-base leading-tight">
-                  {state.profile?.full_name || 'System Administrator'}
-                </h2>
-                <span className="inline-block mt-1 text-[11px] bg-white/20 text-blue-50 px-2 py-0.5 rounded-full font-semibold tracking-wide">
-                  Platform Admin
-                </span>
-              </div>
-            </div>
-
-            <nav className="p-3 space-y-1 max-h-[58vh] overflow-y-auto">
-              {menuItems.map((item) => (
-                <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
-              ))}
-            </nav>
-
-            <div className="p-3 border-t border-slate-200 dark:border-slate-700 space-y-2 bg-slate-50/70 dark:bg-slate-900/40">
-              <button
-                onClick={async () => { await signOut(); navigate('/login'); }}
-                className="w-full flex items-center justify-center space-x-2 py-2 px-4 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-colors"
-              >
-                <Power size={15} />
-                <span>Sign Out</span>
-              </button>
-            </div>
-          </aside>
-
-          {/* Main Content Area */}
-          <div className="lg:col-span-9 space-y-6 min-w-0">
-            {/* Section Title Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 bg-white dark:bg-slate-800 rounded-2xl border border-slate-200 dark:border-slate-700 px-6 py-4 shadow-sm">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
-                  <span>{activeMenuLabel}</span>
-                  <Sparkles size={18} className="text-blue-600 dark:text-blue-400" />
-                </h1>
-                <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                  Sushegaad GOA control center for bookings, Razorpay receipts, guides, and shacks.
-                </p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                {activeTab === 'bookings' && (
-                  <button
-                    onClick={handleExport}
-                    className="flex items-center space-x-2 bg-slate-100 hover:bg-slate-200 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-100 px-4 py-2 rounded-xl transition text-xs font-bold"
-                  >
-                    <FileDown size={15} />
-                    <span>Export Bookings</span>
-                  </button>
-                )}
-                <button
-                  onClick={() => setShowAddTour(true)}
-                  className="flex items-center space-x-2 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl transition text-xs font-bold shadow-sm"
-                >
-                  <Plus size={15} />
-                  <span>Create New Tour</span>
-                </button>
+        {/* Desktop Grouped 3-Zone Command Strip (All 12 Sections Visible, Zero Scroll Clipping) */}
+        <section className="hidden lg:grid lg:grid-cols-3 gap-4">
+          {menuGroups.map((group) => (
+            <div
+              key={group}
+              className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-3.5 shadow-sm"
+            >
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2.5 px-1">
+                {group}
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {menuItems.filter((item) => item.group === group).map((item) => (
+                  <SidebarItem key={item.id} id={item.id} icon={item.icon} label={item.label} />
+                ))}
               </div>
             </div>
+          ))}
+        </section>
+
+        {/* Full-Width Admin Workspace */}
+        <div className="w-full space-y-6 min-w-0">
 
           <AnimatePresence mode="wait">
             {activeTab === 'overview' && (
@@ -743,20 +793,20 @@ const AdminDashboard: React.FC = () => {
                 className="space-y-6"
               >
                 {/* Admin Welcome Banner */}
-                <div className="relative overflow-hidden rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-blue-700 via-blue-600 to-cyan-600 text-white shadow-md border border-blue-500/20">
+                <div className="relative overflow-hidden rounded-2xl p-6 sm:p-8 bg-gradient-to-r from-slate-900 via-indigo-900 to-slate-800 text-white shadow-md border border-indigo-500/20">
                   <div className="absolute right-0 top-0 translate-x-4 -translate-y-4 opacity-15 pointer-events-none">
                     <Sparkles size={200} />
                   </div>
                   <div className="relative z-10 flex flex-col justify-between space-y-4">
                     <div>
-                      <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-white/15 text-blue-50 px-3 py-1 rounded-full mb-3">
-                        Sushegaad GOA Control Hub
+                      <span className="inline-block text-[11px] font-bold uppercase tracking-wider bg-indigo-500/30 text-indigo-100 px-3 py-1 rounded-full mb-3">
+                        Sushegaad GOA Executive Control
                       </span>
                       <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight leading-tight text-white">
                         Hello, {state.profile?.full_name || 'System Administrator'}!
                       </h2>
-                      <p className="text-blue-50 text-sm mt-2 max-w-2xl leading-relaxed">
-                        Monitor live bookings, Razorpay transactions, local guide verifications, and beach shack &amp; rental approvals from one place.
+                      <p className="text-slate-200 text-sm mt-2 max-w-2xl leading-relaxed">
+                        Monitor live bookings, Razorpay transactions, local guide verifications, local business approvals, and rental partners from one workspace.
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-3 pt-1">
@@ -1315,36 +1365,53 @@ const AdminDashboard: React.FC = () => {
                               {v.licenseNumber || 'GOA-TSM-2026-REG'}
                             </td>
                             <td className="px-6 py-4">
-                              <span
-                                className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
-                                  v.status === 'Active'
-                                    ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                                    : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-500/30'
-                                }`}
-                              >
-                                {v.status === 'Pending Review' ? 'Pending Approval' : 'Active Live'}
-                              </span>
+                              <div className="space-y-1">
+                                <span
+                                  className={`inline-block px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider ${
+                                    v.status === 'Active'
+                                      ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                      : v.status === 'Rejected'
+                                      ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                                      : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 border border-amber-500/30'
+                                  }`}
+                                >
+                                  {v.status === 'Pending Review'
+                                    ? 'Pending Review'
+                                    : v.status === 'Active'
+                                    ? `Accepted & Live • ${v.verificationTier || 'Verified'}`
+                                    : 'Rejected (Needs Review Fix)'}
+                                </span>
+                                {v.status === 'Rejected' && v.rejectionReason && (
+                                  <p className="text-[11px] text-rose-600 dark:text-rose-400 max-w-[200px] truncate" title={v.rejectionReason}>
+                                    Reason: {v.rejectionReason}
+                                  </p>
+                                )}
+                              </div>
                             </td>
-                            <td className="px-6 py-4 space-x-2">
+                            <td className="px-6 py-4 space-x-2 whitespace-nowrap">
                               <button
                                 onClick={() => setSelectedVendorModal(v)}
                                 className="px-3 py-1.5 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl hover:bg-slate-200 transition text-[11px] font-bold"
                               >
-                                Inspect All Details
+                                Verify Details
                               </button>
-                              {v.status === 'Pending Review' ? (
+                              {v.status !== 'Active' && (
                                 <button
-                                  onClick={() => approveVendorListing(v.id)}
+                                  onClick={() => approveVendorListing(v.id, 'Platform Verified')}
                                   className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl transition text-[11px] font-bold shadow"
                                 >
-                                  Approve & Publish
+                                  Accept &amp; Publish
                                 </button>
-                              ) : (
+                              )}
+                              {v.status !== 'Rejected' && (
                                 <button
-                                  onClick={() => rejectVendorListing(v.id)}
+                                  onClick={() => {
+                                    setSelectedVendorModal(v);
+                                    setVendorRejectReason(v.rejectionReason || '');
+                                  }}
                                   className="px-3 py-1.5 bg-rose-50 text-rose-600 hover:bg-rose-100 rounded-xl transition text-[11px] font-bold"
                                 >
-                                  Delete
+                                  Reject with Reason
                                 </button>
                               )}
                             </td>
@@ -1406,58 +1473,105 @@ const AdminDashboard: React.FC = () => {
                           <span className="font-bold text-slate-900 dark:text-white">{selectedVendorModal.capacityOrInventory || '25 Units'}</span>
                         </div>
 
+                        <div className="flex justify-between border-b pb-2 border-slate-200/50 dark:border-slate-700">
+                          <span className="text-slate-400">Taluka / Village:</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{selectedVendorModal.taluka || 'Goa'}{selectedVendorModal.village ? `, ${selectedVendorModal.village}` : ''}</span>
+                        </div>
+                        <div className="flex justify-between border-b pb-2 border-slate-200/50 dark:border-slate-700">
+                          <span className="text-slate-400">Ownership:</span>
+                          <span className="font-bold text-slate-900 dark:text-white">{selectedVendorModal.ownershipType || 'Independent Local'}{selectedVendorModal.womenLed ? ' (Women-Led / SHG)' : ''}</span>
+                        </div>
+
                         {/* Uploaded Documents Section */}
                         <div className="border-t pt-3 border-slate-200/50 dark:border-slate-700">
-                          <span className="font-bold text-slate-800 dark:text-slate-200 block mb-2">Uploaded Verification Documents:</span>
+                          <span className="font-bold text-slate-800 dark:text-slate-200 block mb-2">Submitted Verification Documents:</span>
                           <div className="space-y-1.5 font-sans">
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">Tourism / Shack License:</span>
-                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400">
-                                {selectedVendorModal.documents?.shackLicenseDoc || 'Goa_Tourism_License_Verified.pdf'}
+                              <span className="text-slate-500">Tourism / Business License:</span>
+                              <span className="font-mono font-bold text-blue-600 dark:text-blue-400 truncate max-w-[200px]">
+                                {selectedVendorModal.documents?.shackLicenseDoc || 'Not uploaded'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">FSSAI Food Safety Cert:</span>
-                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
-                                {selectedVendorModal.documents?.fssaiCertDoc || 'FSSAI_Food_Registration.pdf'}
+                              <span className="text-slate-500">FSSAI / Activity Permit:</span>
+                              <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 truncate max-w-[200px]">
+                                {selectedVendorModal.documents?.fssaiCertDoc || 'Not uploaded'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">Owner Govt Aadhaar / ID:</span>
-                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
-                                {selectedVendorModal.documents?.ownerIdDoc || 'Owner_Govt_Aadhaar_ID.pdf'}
+                              <span className="text-slate-500">Owner Identity Proof:</span>
+                              <span className="font-mono font-bold text-purple-600 dark:text-purple-400 truncate max-w-[200px]">
+                                {selectedVendorModal.documents?.ownerIdDoc || 'Not uploaded'}
                               </span>
                             </div>
                             <div className="flex items-center justify-between bg-white dark:bg-slate-900 p-2 rounded-xl border border-slate-200 dark:border-slate-700">
-                              <span className="text-slate-500">Front Shack / Menu Photo:</span>
-                              <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                                {selectedVendorModal.documents?.frontPhotoDoc || 'Shack_Front_Entrance.jpg'}
+                              <span className="text-slate-500">Business Front Photo:</span>
+                              <span className="font-mono font-bold text-amber-600 dark:text-amber-400 truncate max-w-[200px]">
+                                {selectedVendorModal.documents?.frontPhotoDoc || 'Not uploaded'}
                               </span>
                             </div>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex space-x-3">
-                        {selectedVendorModal.status === 'Pending Review' ? (
-                          <button
-                            onClick={() => {
-                              approveVendorListing(selectedVendorModal.id);
-                              setSelectedVendorModal(null);
-                            }}
-                            className="flex-1 bg-emerald-600 text-white font-bold py-3 rounded-2xl shadow hover:bg-emerald-700 transition"
-                          >
-                            Approve & Publish to Website
-                          </button>
-                        ) : (
-                          <button
-                            onClick={() => setSelectedVendorModal(null)}
-                            className="flex-1 bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white font-bold py-3 rounded-2xl"
-                          >
-                            Close Details
-                          </button>
-                        )}
-                      </div>
+                      {selectedVendorModal.status !== 'Active' ? (
+                        <div className="space-y-3">
+                          {selectedVendorModal.status === 'Rejected' && selectedVendorModal.rejectionReason && (
+                            <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs text-rose-700 dark:text-rose-300">
+                              <strong>Previous Rejection Reason:</strong> {selectedVendorModal.rejectionReason}
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              onClick={() => {
+                                approveVendorListing(selectedVendorModal.id, 'Platform Verified');
+                                setSelectedVendorModal(null);
+                              }}
+                              className="bg-emerald-600 text-white font-bold py-2.5 px-3 rounded-2xl shadow hover:bg-emerald-700 transition text-xs"
+                            >
+                              Accept &amp; Publish (Platform Verified)
+                            </button>
+                            <button
+                              onClick={() => {
+                                approveVendorListing(selectedVendorModal.id, 'Community Vouched');
+                                setSelectedVendorModal(null);
+                              }}
+                              className="bg-teal-600 text-white font-bold py-2.5 px-3 rounded-2xl shadow hover:bg-teal-700 transition text-xs"
+                            >
+                              Accept (Community Vouched)
+                            </button>
+                          </div>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              placeholder="Enter review feedback if rejecting (shown to owner)..."
+                              value={vendorRejectReason}
+                              onChange={(e) => setVendorRejectReason(e.target.value)}
+                              className="flex-1 px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs"
+                            />
+                            <button
+                              onClick={() => {
+                                if (!vendorRejectReason.trim()) {
+                                  toast.error('Please enter a review reason before rejecting so the owner can fix and resubmit.');
+                                  return;
+                                }
+                                rejectVendorListing(selectedVendorModal.id, vendorRejectReason);
+                                setSelectedVendorModal(null);
+                              }}
+                              className="px-4 py-2 bg-rose-600 text-white font-bold text-xs rounded-xl hover:bg-rose-700"
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => setSelectedVendorModal(null)}
+                          className="w-full bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-white font-bold py-3 rounded-2xl"
+                        >
+                          Close Details
+                        </button>
+                      )}
                     </div>
                   </div>
                 )}
@@ -1927,7 +2041,6 @@ const AdminDashboard: React.FC = () => {
               </motion.div>
             )}
           </AnimatePresence>
-          </div>
         </div>
       </div>
 
