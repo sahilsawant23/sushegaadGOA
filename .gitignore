@@ -59,4 +59,17 @@ project/backend/uploads/
 # Zip Archives
 *.zip
 
+# AI / GSD Framework & Local Agent Config
+.agent/
+.agents/
+.gemini/
+.gsd/
+adapters/
+scripts/
+GSD-STYLE.md
+PROJECT_RULES.md
+VERSION
+model_capabilities.yaml
+
+
 
