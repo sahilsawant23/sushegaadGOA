@@ -1,11 +1,9 @@
 import React, { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Menu, X, User, Heart, Globe, ChevronDown } from 'lucide-react';
-import { useTranslation } from 'react-i18next';
+import { Menu, X, User, Heart, ChevronDown } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import WeatherWidget from './WeatherWidget';
 import ThemeToggle from './ThemeToggle';
-import CurrencySelector from './CurrencySelector';
 import EmergencySOSModal from './EmergencySOSModal';
 
 interface NavSubItem {
@@ -26,48 +24,40 @@ const Navbar: React.FC = () => {
   const location = useLocation();
   const navigate = useNavigate();
   const { state, signOut } = useAuth();
-  const { t, i18n } = useTranslation();
 
   const primaryLinks: NavGroup[] = [
-    { name: t('nav.home'), path: '/' },
-    { name: 'Beaches', path: '/destinations?tab=beaches' },
-    { name: t('nav.nightlife'), path: '/nightlife' },
+    { name: 'Home', path: '/' },
     {
-      name: t('nav.destinations'),
+      name: 'Destinations',
       path: '/destinations',
       children: [
-        { name: 'All Destinations', path: '/destinations' },
-        { name: 'Beaches & Coastline', path: '/destinations?tab=beaches' },
-        { name: 'Waterfalls & Nature', path: '/destinations?tab=waterfalls' },
-        { name: 'Temples & Heritage', path: '/destinations?tab=temples' },
-        { name: 'Churches & Old Goa', path: '/destinations?tab=churches' },
+        { name: 'Beaches, Waterfalls & Heritage', path: '/destinations' },
         { name: 'Hidden Gems of Goa', path: '/hidden-gems' },
         { name: 'Live Map Explorer', path: '/map' },
-        { name: 'Live Events & Festivals', path: '/events' },
-        { name: 'All Live Places', path: '/places' }
+        { name: 'Live Events & Festivals', path: '/events' }
       ]
     },
+    { name: 'Nightlife', path: '/nightlife' },
     {
       name: 'Local Goa',
       path: '/discover',
       children: [
         { name: 'Discover Local Businesses', path: '/discover' },
         { name: 'Goan Homestays & Village Stays', path: '/homestays' },
-        { name: t('nav.guides'), path: '/guides' },
+        { name: 'Local Guides', path: '/guides' },
         { name: 'Village & Farm Experiences', path: '/experiences' },
-        { name: t('nav.marketplace'), path: '/marketplace' },
         { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
         { name: 'Eco & Responsible Tourism', path: '/eco-tourism' },
         { name: 'List Your Business — Free', path: '/vendor/register' }
       ]
     },
-    { name: t('nav.marketplace'), path: '/marketplace' },
+    { name: 'Marketplace', path: '/marketplace' },
     {
       name: 'Tours & Plan',
       path: '/tours',
       children: [
-        { name: t('nav.tours'), path: '/tours' },
-        { name: t('nav.rentals'), path: '/rentals' },
+        { name: 'Curated Tours', path: '/tours' },
+        { name: 'Bike & Car Rentals', path: '/rentals' },
         { name: 'AI Trip Planner', path: '/ai-planner' },
         { name: 'Vacation Bundle Builder', path: '/bundle-builder' },
         { name: 'Group Trip Planner', path: '/group-planner' },
@@ -81,24 +71,22 @@ const Navbar: React.FC = () => {
     {
       heading: 'Explore Goa',
       items: [
-        { name: t('nav.home'), path: '/' },
-        { name: 'Beaches', path: '/destinations?tab=beaches' },
-        { name: t('nav.nightlife'), path: '/nightlife' },
-        { name: t('nav.destinations'), path: '/destinations' },
+        { name: 'Home', path: '/' },
+        { name: 'Destinations & Beaches', path: '/destinations' },
+        { name: 'Nightlife', path: '/nightlife' },
         { name: 'Hidden Gems', path: '/hidden-gems' },
         { name: 'Live Map Explorer', path: '/map' },
-        { name: 'Events & Festivals', path: '/events' },
-        { name: 'All Live Places', path: '/places' }
+        { name: 'Events & Festivals', path: '/events' }
       ]
     },
     {
-      heading: 'Local Community & Stays',
+      heading: 'Local Community & Marketplace',
       items: [
         { name: 'Discover Local Goa', path: '/discover' },
         { name: 'Goan Homestays', path: '/homestays' },
-        { name: t('nav.guides'), path: '/guides' },
+        { name: 'Local Guides', path: '/guides' },
         { name: 'Village & Farm Experiences', path: '/experiences' },
-        { name: t('nav.marketplace'), path: '/marketplace' },
+        { name: 'Marketplace', path: '/marketplace' },
         { name: 'Home Dining & Culinary', path: '/culinary-experiences' },
         { name: 'List Your Business — Free', path: '/vendor/register' }
       ]
@@ -106,8 +94,8 @@ const Navbar: React.FC = () => {
     {
       heading: 'Tours, Rentals & Planning',
       items: [
-        { name: t('nav.tours'), path: '/tours' },
-        { name: t('nav.rentals'), path: '/rentals' },
+        { name: 'Tours', path: '/tours' },
+        { name: 'Rentals', path: '/rentals' },
         { name: 'AI Trip Planner', path: '/ai-planner' },
         { name: 'Vacation Bundle Builder', path: '/bundle-builder' },
         { name: 'Group Trip Planner', path: '/group-planner' },
@@ -117,13 +105,7 @@ const Navbar: React.FC = () => {
     }
   ];
 
-  const isActive = (path: string) => {
-    const [pathname, search] = path.split('?');
-    if (search) {
-      return location.pathname === pathname && location.search === `?${search}`;
-    }
-    return location.pathname === pathname && (!location.search || pathname !== '/destinations');
-  };
+  const isActive = (path: string) => location.pathname === path;
 
   const isGroupActive = (group: NavGroup) =>
     isActive(group.path) || (group.children?.some((c) => isActive(c.path)) ?? false);
@@ -137,16 +119,24 @@ const Navbar: React.FC = () => {
   return (
     <nav className="clean-header shadow-sm relative z-40">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 sm:h-18">
-          <div className="flex items-center">
-            <Link to="/" className="flex items-center space-x-2.5 shrink-0">
-              <img src="/logo.png" alt="Sushegaad GOA" className="h-11 sm:h-12 w-auto object-contain" />
+        <div className="flex items-center justify-between gap-3 h-16 sm:h-18">
+          <div className="flex items-center shrink-0">
+            <Link
+              to="/"
+              className="flex items-center shrink-0 rounded-xl dark:bg-white/95 dark:px-2 dark:py-0.5 transition-colors"
+              aria-label="Sushegaad GOA Home"
+            >
+              <img
+                src="/logo.png"
+                alt="Sushegaad GOA"
+                className="block h-11 sm:h-12 w-[72px] sm:w-[80px] object-contain shrink-0"
+              />
             </Link>
           </div>
 
           {/* Unified Desktop & Tablet Navigation */}
-          <div className="hidden lg:flex items-center space-x-0.5 xl:space-x-1">
-            <div className="hidden xl:block mr-1">
+          <div className="hidden lg:flex items-center space-x-0.5 xl:space-x-1 min-w-0">
+            <div className="hidden 2xl:block mr-1 shrink-0">
               <WeatherWidget compact={true} />
             </div>
             {primaryLinks.map((group) =>
@@ -214,21 +204,6 @@ const Navbar: React.FC = () => {
           {/* User Section & Toggles */}
           <div className="hidden lg:flex items-center space-x-2.5 shrink-0">
             <div className="flex items-center space-x-2 border-r pr-3 border-gray-200 dark:border-gray-700">
-              <div className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300">
-                <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-                <select
-                  aria-label="Select display language"
-                  value={i18n.language?.split('-')[0] || 'en'}
-                  onChange={(e) => i18n.changeLanguage(e.target.value)}
-                  className="bg-transparent text-xs font-semibold focus:outline-none cursor-pointer dark:bg-slate-900"
-                >
-                  <option value="en">EN</option>
-                  <option value="kok">कोंकणी</option>
-                  <option value="mr">मराठी</option>
-                  <option value="hi">हिन्दी</option>
-                </select>
-              </div>
-              <CurrencySelector />
               <ThemeToggle />
             </div>
 
@@ -354,17 +329,6 @@ const Navbar: React.FC = () => {
           <div className="py-2 border-b border-gray-100 dark:border-gray-700 flex justify-between items-center gap-2">
             <WeatherWidget compact={true} />
             <div className="flex items-center gap-2">
-              <select
-                aria-label="Select display language mobile"
-                value={i18n.language?.split('-')[0] || 'en'}
-                onChange={(e) => i18n.changeLanguage(e.target.value)}
-                className="bg-slate-100 dark:bg-slate-700 px-2 py-1 rounded-lg text-xs font-semibold"
-              >
-                <option value="en">EN</option>
-                <option value="kok">कोंकणी</option>
-                <option value="mr">मराठी</option>
-                <option value="hi">हिन्दी</option>
-              </select>
               <Link
                 to="/eco-tourism"
                 onClick={() => setIsMenuOpen(false)}

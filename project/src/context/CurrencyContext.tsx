@@ -23,13 +23,11 @@ interface CurrencyContextType {
 const CurrencyContext = createContext<CurrencyContextType | undefined>(undefined);
 
 export const CurrencyProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currency, setCurrencyState] = useState<Currency>(() => {
-    return (localStorage.getItem('sushegaad_currency') as Currency) || 'INR';
-  });
+  const [currency, setCurrencyState] = useState<Currency>('INR');
 
-  const setCurrency = (c: Currency) => {
-    setCurrencyState(c);
-    localStorage.setItem('sushegaad_currency', c);
+  const setCurrency = () => {
+    setCurrencyState('INR');
+    localStorage.setItem('sushegaad_currency', 'INR');
   };
 
   const { symbol, rate } = RATES[currency] || RATES.INR;
