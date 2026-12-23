@@ -5,11 +5,6 @@ import {
   MapPin, ArrowLeft, Check, Compass, ShieldAlert, CheckCircle2, Waves, Car,
   Navigation, Store, Utensils, Home as HomeIcon, Award, Bike, Leaf, ParkingCircle, Shield
 } from 'lucide-react';
-import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
-import { Icon } from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import markerIcon from 'leaflet/dist/images/marker-icon.png';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import {
   goaBeaches,
   findBeachBySlugOrAlias,
@@ -19,15 +14,9 @@ import {
 import ImageSlider from '../components/common/ImageSlider';
 import WaterSafetyWidget from '../components/common/WaterSafetyWidget';
 import EnquiryModal from '../components/common/EnquiryModal';
+import InteractiveLeafletMap from '../components/common/InteractiveLeafletMap';
 import SEO from '../components/common/SEO';
 import { API_BASE_URL } from '../config';
-
-const PinIcon = new Icon({
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41]
-});
 
 interface NearbyPartnerItem {
   id: string;
@@ -445,25 +434,20 @@ const BeachDetails: React.FC = () => {
 
             {hasCoords ? (
               <div className="w-full h-72 sm:h-80 rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 relative z-0">
-                <MapContainer
-                  key={`${beach.id}-${beach.coordinates.lat}-${beach.coordinates.lng}`}
+                <InteractiveLeafletMap
                   center={[beach.coordinates.lat, beach.coordinates.lng]}
                   zoom={14}
-                  style={{ height: '100%', width: '100%' }}
-                >
-                  <TileLayer
-                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                  />
-                  <Marker position={[beach.coordinates.lat, beach.coordinates.lng]} icon={PinIcon}>
-                    <Popup>
-                      <div className="text-xs">
-                        <strong className="text-slate-900">{beach.name}</strong>
-                        <p className="text-slate-600">{beach.taluka ? `${beach.taluka} Taluka, ` : ''}{beach.region}</p>
-                      </div>
-                    </Popup>
-                  </Marker>
-                </MapContainer>
+                  className="w-full h-full"
+                  markers={[
+                    {
+                      id: beach.id,
+                      name: beach.name,
+                      subtitle: `${beach.taluka ? `${beach.taluka} Taluka • ` : ''}${beach.region}`,
+                      lat: beach.coordinates.lat,
+                      lng: beach.coordinates.lng
+                    }
+                  ]}
+                />
               </div>
             ) : (
               <div className="p-6 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm text-slate-500">
