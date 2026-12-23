@@ -13,21 +13,43 @@ import WaterfallList from './WaterfallList';
 import AuthenticList from './AuthenticList';
 import CultureList from './CultureList';
 
+type DirectoryTab = 'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture';
+const VALID_DIRECTORY_TABS: readonly DirectoryTab[] = ['beaches', 'temples', 'churches', 'waterfalls', 'authentic', 'culture'];
+
 const Destinations: React.FC = () => {
   const { region } = useParams<{ region?: string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedRegion, setSelectedRegion] = useState<'all' | 'South Goa' | 'North Goa'>('all');
   const [selectedTaluka, setSelectedTaluka] = useState<string>('all');
   const [selectedCrowdLevel, setSelectedCrowdLevel] = useState<'all' | 'Deserted' | 'Peaceful' | 'Moderate' | 'Crowded'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [viewMode, setViewMode] = useState<'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture'>('beaches');
+
+  const tabParam = searchParams.get('tab');
+  const [viewMode, setViewMode] = useState<DirectoryTab>(
+    tabParam && (VALID_DIRECTORY_TABS as readonly string[]).includes(tabParam)
+      ? (tabParam as DirectoryTab)
+      : 'beaches'
+  );
 
   useEffect(() => {
     const tab = searchParams.get('tab');
-    if (tab && ['beaches', 'temples', 'churches', 'waterfalls', 'authentic', 'culture'].includes(tab)) {
-      setViewMode(tab as 'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture');
+    if (tab && (VALID_DIRECTORY_TABS as readonly string[]).includes(tab)) {
+      setViewMode(tab as DirectoryTab);
+    } else if (!tab) {
+      setViewMode('beaches');
     }
   }, [searchParams]);
+
+  const handleSelectViewMode = (mode: DirectoryTab) => {
+    setViewMode(mode);
+    const nextParams = new URLSearchParams(searchParams);
+    if (mode === 'beaches') {
+      nextParams.delete('tab');
+    } else {
+      nextParams.set('tab', mode);
+    }
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
@@ -190,7 +212,7 @@ const Destinations: React.FC = () => {
           ].map((mode) => (
             <button
               key={mode.id}
-              onClick={() => setViewMode(mode.id as any)}
+              onClick={() => handleSelectViewMode(mode.id as DirectoryTab)}
               className={`flex items-center space-x-2 px-6 py-3 rounded-full text-sm font-semibold transition-all ${viewMode === mode.id
                 ? 'bg-blue-600 text-white shadow-lg scale-105'
                 : 'bg-white dark:bg-gray-800 text-gray-600 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-blue-600 shadow-md'

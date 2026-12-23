@@ -16,10 +16,10 @@ const ChurchDetails: React.FC = () => {
                 <div className="text-center">
                     <h2 className="text-2xl font-bold text-gray-900 mb-4">Church not found</h2>
                     <button
-                        onClick={() => navigate('/destinations')}
+                        onClick={() => navigate('/destinations?tab=churches')}
                         className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors"
                     >
-                        Back to Destinations
+                        Back to Churches
                     </button>
                 </div>
             </div>
@@ -32,11 +32,11 @@ const ChurchDetails: React.FC = () => {
             <div className="bg-white sticky top-16 z-40 border-b">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
                     <button
-                        onClick={() => navigate('/destinations')}
+                        onClick={() => navigate('/destinations?tab=churches')}
                         className="flex items-center space-x-2 text-gray-600 hover:text-gray-900 transition-colors"
                     >
                         <ArrowLeft className="h-5 w-5" />
-                        <span>Back to Destinations</span>
+                        <span>Back to Churches</span>
                     </button>
                 </div>
             </div>
