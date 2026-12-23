@@ -429,7 +429,8 @@ export const festivals: Festival[] = [
     location: 'Marcel (Mashel), Ponda',
     highlights: ['Traditional mud games', 'Communal spirit', 'Ancient Konkan village games'],
     activities: ['Watch cultural mud games', 'Attend Devaki Krishna temple prayers'],
-    images: [],
+    images: ["https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/2-pti07_07_2025_000315b.jpg?VersionId=vjdSMuDaBe8uT.5DKFOE2fpPFqvrgMi_&size=686:",
+      "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/4-pti07_07_2025_000286a.jpg?VersionId=fxLpb02JwbiwOdD76Ub391j_Iomneg0G&size=686:"],
     bestTime: 'Mid-morning',
     tips: ['Prepare for monsoon rain and mud']
   },
@@ -868,7 +869,7 @@ const getFestivalMonth = (dates: string): number => {
     'January': 1, 'February': 2, 'March': 3, 'April': 4, 'May': 5, 'June': 6,
     'July': 7, 'August': 8, 'September': 9, 'October': 10, 'November': 11, 'December': 12
   };
-  
+
   for (const month in monthMap) {
     if (dates.includes(month)) return monthMap[month];
   }
