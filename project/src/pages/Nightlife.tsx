@@ -7,8 +7,8 @@ import { goaNightlife } from '../data/nightlifeData';
 import { API_BASE_URL } from '../config';
 
 const Nightlife: React.FC = () => {
-    const [venues, setVenues] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
+    const [venues, setVenues] = useState<any[]>(goaNightlife);
+    const [loading] = useState(false);
     const [selectedRegion, setSelectedRegion] = useState<'all' | 'North Goa' | 'South Goa'>('all');
     const [selectedType, setSelectedType] = useState<'all' | 'Nightclub' | 'Beach Shack' | 'Bar' | 'Casino' | 'Restaurant & Bar'>('all');
     const [selectedPriceRange, setSelectedPriceRange] = useState<'all' | 'Budget' | 'Mid-range' | 'Luxury'>('all');
@@ -17,25 +17,24 @@ const Nightlife: React.FC = () => {
     const { addToWishlist, removeFromWishlist, isInWishlist } = useWishlist();
 
     useEffect(() => {
-        setLoading(true);
+        let isMounted = true;
         fetch(`${API_BASE_URL}/realtime/places?category=clubs`)
             .then(res => {
                 if (!res.ok) throw new Error('API failed');
                 return res.json();
             })
             .then(data => {
-                if (data && data.length > 0) {
-                    setVenues(data);
-                } else {
-                    setVenues(goaNightlife);
+                if (isMounted && Array.isArray(data) && data.length > 0) {
+                    const mergedMap = new Map();
+                    goaNightlife.forEach(v => mergedMap.set(String(v.id), v));
+                    data.forEach((v: any) => mergedMap.set(String(v.id), v));
+                    setVenues(Array.from(mergedMap.values()));
                 }
-                setLoading(false);
             })
             .catch(err => {
                 console.error('Error fetching real-time nightlife:', err);
-                setVenues(goaNightlife);
-                setLoading(false);
             });
+        return () => { isMounted = false; };
     }, []);
 
     const toggleWishlist = (e: React.MouseEvent, venue: any) => {

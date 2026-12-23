@@ -95,6 +95,16 @@ async function ensureBeachesTableAndSeed(pool) {
     let conn = null;
     try {
       conn = await pool.getConnection();
+      // Fast path check: if table exists and all seeded beaches are already present, finish in 1 query
+      try {
+        const [cntRows] = await conn.execute('SELECT COUNT(*) AS cnt FROM beaches');
+        if (cntRows && Number(cntRows[0]?.cnt || 0) >= INITIAL_BEACHES_SEED.length) {
+          return;
+        }
+      } catch {
+        // Table doesn't exist yet; run migration below
+      }
+
       const migrationPath = path.join(__dirname, 'migrations', '001_beaches_directory.sql');
       if (fs.existsSync(migrationPath)) {
         const sql = fs.readFileSync(migrationPath, 'utf8');
@@ -107,16 +117,13 @@ async function ensureBeachesTableAndSeed(pool) {
         }
       }
 
-      for (const b of INITIAL_BEACHES_SEED) {
-        await conn.execute(
-          `INSERT IGNORE INTO beaches
-           (id, slug, name, aliases_json, region, taluka, village, short_intro, description, atmosphere,
-            highlights_json, activities_json, best_time_to_visit_json, best_season, accessibility, transport_info,
-            parking_info, swimming_safety, safety_tips, facilities_json, best_for_json, nearby_attractions_json,
-            nearby_beaches_json, responsible_guidance, crowd_level, distance_from_panaji, lat, lng,
-            image_url, images_json, image_verified, is_published, verification_status, verification_notes)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          [
+      const chunkSize = 25;
+      for (let i = 0; i < INITIAL_BEACHES_SEED.length; i += chunkSize) {
+        const chunk = INITIAL_BEACHES_SEED.slice(i, i + chunkSize);
+        const placeholders = chunk.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+        const params = [];
+        for (const b of chunk) {
+          params.push(
             b.id,
             b.slug || slugify(b.id),
             b.name,
@@ -151,7 +158,17 @@ async function ensureBeachesTableAndSeed(pool) {
             b.isPublished === false ? 0 : 1,
             b.verificationStatus || 'Verified',
             b.verificationNotes || null
-          ]
+          );
+        }
+        await conn.execute(
+          `INSERT IGNORE INTO beaches
+           (id, slug, name, aliases_json, region, taluka, village, short_intro, description, atmosphere,
+            highlights_json, activities_json, best_time_to_visit_json, best_season, accessibility, transport_info,
+            parking_info, swimming_safety, safety_tips, facilities_json, best_for_json, nearby_attractions_json,
+            nearby_beaches_json, responsible_guidance, crowd_level, distance_from_panaji, lat, lng,
+            image_url, images_json, image_verified, is_published, verification_status, verification_notes)
+           VALUES ${placeholders}`,
+          params
         );
       }
     } catch (err) {

@@ -15,19 +15,14 @@ const WaterfallList: React.FC<WaterfallListProps> = ({ selectedRegion = 'all' })
 
   useEffect(() => {
     let isMounted = true;
-    fetch(`${API_BASE_URL}/realtime/places?category=waterfalls`)
+    fetch(`${API_BASE_URL}/directory/waterfall`)
       .then(res => (res.ok ? res.json() : []))
       .then((data: any[]) => {
         if (isMounted && Array.isArray(data) && data.length > 0) {
-          const mappedData = data.map(d => ({
-            ...d,
-            image: d.image_url || d.image,
-            location: d.details?.location || d.location || 'Goa'
-          }));
           setRealtimeItems(prev => {
             const existingIds = new Set(prev.map(p => String(p.id)));
-            const newItems = mappedData.filter(item => !existingIds.has(String(item.id)));
-            return [...prev, ...newItems];
+            const newItems = data.filter(item => !existingIds.has(String(item.id)));
+            return newItems.length > 0 ? [...prev, ...newItems] : prev;
           });
         }
       })
