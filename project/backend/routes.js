@@ -4397,7 +4397,7 @@ out body 300;`;
               if (category === 'cafes') return t.includes('cafe');
               if (category === 'clubs') return t.includes('club') || t.includes('bar') || t.includes('shack') || t.includes('nightclub') || t.includes('pub');
               if (category === 'casinos') return t.includes('casino');
-              return true;
+              return false;
             });
           }
           if (region && region !== 'all') {
@@ -4406,7 +4406,7 @@ out body 300;`;
           if (search) {
             filtered = filtered.filter(p => p.name.toLowerCase().includes(search.toLowerCase()) || p.location.toLowerCase().includes(search.toLowerCase()));
           }
-          return res.json(filtered.length > 0 ? filtered : staticPlaces);
+          return res.json(filtered);
         }
       }
 
@@ -4553,7 +4553,7 @@ out body 300;`;
       } catch (error) {
         console.warn('Get place by ID DB error, serving fallback:', error.message);
         if (foundFallback) return res.json(foundFallback);
-        res.json(fallbackSinglePlaces[0]);
+        return res.status(404).json({ message: 'Place not found' });
       }
     });
 

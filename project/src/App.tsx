@@ -142,6 +142,7 @@ const AppContent = () => {
           <Route path="/settings" element={<Settings />} />
           <Route path="/terms" element={<Terms />} />
           <Route path="/privacy" element={<Privacy />} />
+          <Route path="/map" element={<MapExplorer />} />
           <Route path="/map-explorer" element={<MapExplorer />} />
           <Route path="/compare" element={<ComparisonPage />} />
         </Routes>

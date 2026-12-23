@@ -18,14 +18,14 @@ const DefaultIcon = new Icon({
 
 // Mock Data for Map Pins
 const locations = [
-    { id: 1, name: "Calangute Beach", lat: 15.5494, lng: 73.7535, type: "Beach", link: "/destination/beach/2" },
-    { id: 2, name: "Baga Beach", lat: 15.5553, lng: 73.7517, type: "Beach", link: "/destination/beach/1" },
+    { id: 1, name: "Calangute Beach", lat: 15.5494, lng: 73.7535, type: "Beach", link: "/beaches/north-goa/calangute" },
+    { id: 2, name: "Baga Beach", lat: 15.5553, lng: 73.7517, type: "Beach", link: "/beaches/north-goa/baga" },
     { id: 3, name: "Dudhsagar Falls", lat: 15.3144, lng: 74.3143, type: "Waterfall", link: "/destination/waterfall/1" },
     { id: 4, name: "Basilica of Bom Jesus", lat: 15.5009, lng: 73.9116, type: "Heritage", link: "/destination/church/1" },
     { id: 5, name: "Fort Aguada", lat: 15.4920, lng: 73.7737, type: "Heritage", link: "/destinations" },
     { id: 6, name: "Anjuna & Artisan Market", lat: 15.5844, lng: 73.7432, type: "Market", link: "/marketplace" },
     { id: 7, name: "Chapora Fort", lat: 15.6056, lng: 73.7378, type: "Heritage", link: "/destinations" },
-    { id: 8, name: "Palolem Beach", lat: 15.0100, lng: 74.0200, type: "Beach", link: "/destination/beach/3" },
+    { id: 8, name: "Palolem Beach", lat: 15.0100, lng: 74.0200, type: "Beach", link: "/beaches/south-goa/palolem" },
     { id: 9, name: "Shanta Durga Temple", lat: 15.3992, lng: 73.9934, type: "Temple", link: "/destination/temple/1" },
     { id: 10, name: "Tito's Lane", lat: 15.5540, lng: 73.7515, type: "Nightlife", link: "/nightlife" }
 ];

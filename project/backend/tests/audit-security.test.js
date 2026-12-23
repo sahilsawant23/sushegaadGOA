@@ -657,6 +657,22 @@ test('Goa Beach Directory: 54 unique beaches, zero business leaks, alias resolut
   assert.equal(nearbyRes.status, 200);
   assert.ok(Array.isArray(nearbyRes.body.shacks));
   assert.ok(Array.isArray(nearbyRes.body.guides));
+
+  // Verify /realtime/places?category=beaches and /realtime/places/:id never return cafes/shacks as beaches
+  const [rtBeaches, rtMissing] = await Promise.all([
+    api('/realtime/places?category=beaches'),
+    api('/realtime/places/non-existent-beach-id-999')
+  ]);
+  assert.equal(rtBeaches.status, 200);
+  assert.ok(Array.isArray(rtBeaches.body));
+  assert.equal(
+    rtBeaches.body.some((p) => {
+      const t = String(p.type || '').toLowerCase();
+      return t.includes('cafe') || t.includes('club') || t.includes('restaurant') || t.includes('hotel') || String(p.name || '').includes('Artjuna');
+    }),
+    false
+  );
+  assert.equal(rtMissing.status, 404);
 });
 
 test('Goa Beach Admin RBAC: Tourists & Vendors blocked (401/403); Admin CRUD & publish toggle works', async () => {
