@@ -24,13 +24,13 @@ const Nightlife: React.FC = () => {
                 return res.json();
             })
             .then(data => {
-                if (isMounted && Array.isArray(data) && data.length > 0) {
-                    const mergedMap = new Map();
-                    goaNightlife.forEach(v => mergedMap.set(String(v.id), v));
-                    data.forEach((v: any) => mergedMap.set(String(v.id), v));
-                    setVenues(Array.from(mergedMap.values()));
-                }
-            })
+                    if (isMounted && Array.isArray(data) && data.length > 0) {
+                        const mergedMap = new Map();
+                        goaNightlife.forEach(v => mergedMap.set(String(v.id), v));
+                        data.forEach((v: any) => mergedMap.set(String(v.id), v));
+                        setVenues(Array.from(mergedMap.values()));
+                    }
+                })
             .catch(err => {
                 console.error('Error fetching real-time nightlife:', err);
             });
