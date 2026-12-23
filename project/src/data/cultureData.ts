@@ -399,7 +399,9 @@ export const festivals: Festival[] = [
     location: 'Shirgao, Bicholim',
     highlights: ['Homkund sacred fire walk', 'Traditional dhol & zanj', 'Village lamp processions'],
     activities: ['Observe devotional fire-walking', 'Attend early morning palkhi', 'Cultural photography (respectfully)'],
-    images: [],
+    images: ["https://www.susegadsuitesgoa.com/wp-content/uploads/2025/02/shirgao.jpg",
+      "https://static.toiimg.com/thumb/resizemode-72,width-1280,height-720,msid-128045705/128045705.jpg"
+    ],
     bestTime: 'Late evening through dawn',
     tips: ['Respect temple barriers', 'Dress modestly']
   },
@@ -414,7 +416,9 @@ export const festivals: Festival[] = [
     location: 'Baga, Siolim, Assagao, Nerul, Aldona rivers',
     highlights: ['Decorated twin canoes', 'Konkani music on riverbanks', 'Fisherfolk community heritage'],
     activities: ['Watch river parades', 'Listen to Konkani folk songs'],
-    images: [],
+    images: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR6JRs5JaKhIAMJ-4xhxBGGvz8PP9VvyTFlk1bYUXO6JxzClcZ8-HlIcbo&s=10",
+      "https://media.assettype.com/gomantaktimes/2025-06-30/6sfzn9ce/WhatsApp-Image-2025-06-30-at-12.17.16-PM.jpeg"
+    ],
     bestTime: 'Morning & afternoon',
     tips: ['Carry monsoon rain gear']
   },
@@ -430,7 +434,8 @@ export const festivals: Festival[] = [
     highlights: ['Traditional mud games', 'Communal spirit', 'Ancient Konkan village games'],
     activities: ['Watch cultural mud games', 'Attend Devaki Krishna temple prayers'],
     images: ["https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/2-pti07_07_2025_000315b.jpg?VersionId=vjdSMuDaBe8uT.5DKFOE2fpPFqvrgMi_&size=686:",
-      "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/4-pti07_07_2025_000286a.jpg?VersionId=fxLpb02JwbiwOdD76Ub391j_Iomneg0G&size=686:"],
+      "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/4-pti07_07_2025_000286a.jpg?VersionId=fxLpb02JwbiwOdD76Ub391j_Iomneg0G&size=686:",
+      "https://s7ap1.scene7.com/is/image/incredibleindia/Chikhal%20Kalo%202-active%20wallpaper?qlt=82&ts=1791444063575&wid=1200"],
     bestTime: 'Mid-morning',
     tips: ['Prepare for monsoon rain and mud']
   },
@@ -445,7 +450,9 @@ export const festivals: Festival[] = [
     location: 'St. Anne Church, Talaulim, Tiswadi',
     highlights: ['Traditional cucumber offerings', '400-year-old heritage church', 'Monsoon parish fair'],
     activities: ['Attend morning feast mass', 'Explore village sweet stalls'],
-    images: [],
+    images: ["https://thrillingtravel.in/wp-content/uploads/2016/08/IMG_9902-edited-1024x727.jpg",
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTuRPJaZ1tnJQp-Rb15wIrYfau_xTfk7XfnZ3eBw3i1FrTfd2Mkwd3iSg9q&s=10"
+    ],
     bestTime: 'Morning',
     tips: ['Arrive early for morning feast service']
   },
@@ -460,7 +467,9 @@ export const festivals: Festival[] = [
     location: 'Socorro, Divar & Salcete villages',
     highlights: ['Turmeric-leaf Patoleo sweets', 'Women-led SHG food stalls', 'Konkani folk performances'],
     activities: ['Taste heirloom Goan monsoon delicacies', 'Learn traditional leaf steaming'],
-    images: [],
+    images: ["https://thevoiceforgoem.com/uploads/articles/article_6a804f1381ff3.jpg",
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTmgSYTQhVlxtWoXakvPLw1NEjiNdBWIaEKwLq0lDNaiRvg1A_8GSyZ3nc&s=10"
+    ],
     bestTime: 'Afternoon',
     tips: ['Sample freshly steamed patoleo from SHG counters']
   },
@@ -475,7 +484,9 @@ export const festivals: Festival[] = [
     location: 'Taleigao, Divar, Saligao & Aldona',
     highlights: ['Blessing of first rice paddy sheaves', 'Brass band village processions', 'Agrarian heritage'],
     activities: ['Join morning harvest procession', 'Enjoy festive village meals'],
-    images: [],
+    images: ["https://www.goaprism.com/wp-content/uploads/2026/08/raias-first-harvest-why-konsachem-fest-still-matters-to-modern-goa-20260805-113852-optimised-optimised-1200x800.webp",
+      "https://cdn.magzter.com/1440251661/1789993989/articles/Ugkghl9T5mWB2E0gLs/KONSACHEM-FEST-GOAS-CELEBRATION-OF-THE-FIRST-HARVEST.jpg"
+    ],
     bestTime: 'Morning',
     tips: ['Taleigao and Saligao host particularly historic celebrations']
   },
@@ -490,7 +501,9 @@ export const festivals: Festival[] = [
     location: 'Vithalapur, Sanquelim',
     highlights: ['Floating illuminated model boats', 'Valvanta riverbanks', 'Traditional Goan craft'],
     activities: ['Watch boat competition at dusk', 'Visit Vitthal Mandir'],
-    images: [],
+    images: ["https://s7ap1.scene7.com/is/image/incredibleindia/Tripurari%20Pornima%20(5)?qlt=82&ts=1792135932546",
+      "https://goatourism.gov.in/wp-content/uploads/2018/12/Image-of-Tripurari-Poornima-festival-1.webp"
+    ],
     bestTime: 'Dusk to Night',
     tips: ['Arrive before sunset for riverbank viewpoints']
   },
@@ -505,7 +518,9 @@ export const festivals: Festival[] = [
     location: 'Panjim, Mapusa, Margao & village squares',
     highlights: ['Sun-dried Goan mangoes & fish', 'Bicholim clay pots', 'Monsoon preparedness'],
     activities: ['Shop handicrafts & earthen cookware', 'Try local pickles & preserves'],
-    images: [],
+    images: ["https://marquishotels.in/wp-content/uploads/2022/05/Purumentachem-Fest-1.jpg",
+      "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcThQxnhe0i9yQZnjYFteU_5Bpi_ipv3ME62KHdZofTj9ZRoALRhGj6fvXPf&s=10"
+    ],
     bestTime: 'Morning & Evening',
     tips: ['Bring reusable cloth bags']
   },
@@ -520,7 +535,9 @@ export const festivals: Festival[] = [
     location: 'Across Goa',
     highlights: ['Decorated doorway Gudis', 'Konkani New Year cuisine', 'Sunrise temple visits'],
     activities: ['Experience traditional household greetings', 'Enjoy Puran Poli & sweet payasam'],
-    images: [],
+    images: ["https://kidsstoppress.com/wp-content/uploads/2024/04/Gudi-Padwa-Kidsstoppress-.jpg",
+      "https://media.assettype.com/gomantaktimes/2024-04/fc2b2d73-5518-4bfa-9a36-947076842fc4/1.jpg"
+    ],
     bestTime: 'Morning',
     tips: ['Major temple complexes hold morning rituals']
   },
@@ -550,7 +567,9 @@ export const festivals: Festival[] = [
     location: 'Across Goa villages',
     highlights: ['Traditional clay motifs', 'Shravan vegetarian feast', 'Ecological respect'],
     activities: ['Try traditional Konkani Shravan sweets', 'Visit village shrines'],
-    images: [],
+    images: ["https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSpYXZfCN2qAsMMxQBDzcc5GINB1YcOvSDtzwIchl5Als8kZr0EBDSDbO_o&s=10",
+      "https://blog.parrikar.com/wp-content/uploads/2023/08/20-33168-post/Naga-Panchami-Goa-1.jpg"
+    ],
     bestTime: 'Morning',
     tips: ['Eco-friendly clay idols preserve traditions safely']
   },
@@ -565,7 +584,10 @@ export const festivals: Festival[] = [
     location: 'Marcel, Mapusa, Panaji & Ponda',
     highlights: ['Midnight temple hymns', 'Dahi Handi celebrations', 'Marcel celebrations'],
     activities: ['Watch daytime Dahi Handi', 'Visit Devaki Krishna Temple'],
-    images: [],
+    images: ["https://cdn.vedicvaani.in/post/image/1742819265ec1b86a6e2.png",
+      "https://s7ap1.scene7.com/is/image/incredibleindia/Janmashtami-fes-hero?qlt=82&ts=1726639391030"
+
+    ],
     bestTime: 'Evening & Afternoon',
     tips: ['Expect cheerful town square gatherings']
   },
