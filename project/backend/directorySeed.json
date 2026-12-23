@@ -5022,8 +5022,11 @@
     "region": "All Goa",
     "location": "Marcel (Mashel), Ponda",
     "description": "Joyful monsoon mud-festival celebrating childhood pastimes of Lord Krishna in Marcel.",
-    "image_url": "",
-    "images_json": [],
+    "image_url": "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/4-pti07_07_2025_000286a.jpg?VersionId=fxLpb02JwbiwOdD76Ub391j_Iomneg0G&size=686:*",
+    "images_json": [
+      "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/2-pti07_07_2025_000315b.jpg?VersionId=vjdSMuDaBe8uT.5DKFOE2fpPFqvrgMi_&size=686:",
+      "https://akm-img-a-in.tosshub.com/indiatoday/images/photo_gallery/202507/4-pti07_07_2025_000286a.jpg?VersionId=fxLpb02JwbiwOdD76Ub391j_Iomneg0G&size=686:"
+    ],
     "details_json": {
       "id": "chikal-kalo",
       "name": "Chikal Kalo",
