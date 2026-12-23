@@ -48,13 +48,25 @@ const AuthenticDetails: React.FC = () => {
           transition={{ duration: 0.6 }}
           className="bg-white rounded-xl shadow-lg overflow-hidden"
         >
-          <div className="h-64 md:h-80 overflow-hidden">
-            <img
-              src={experience.image}
-              alt={experience.name}
-              className="w-full h-full object-cover"
-            />
-          </div>
+          {experience.image ? (
+            <div className="h-64 md:h-80 overflow-hidden bg-slate-100 dark:bg-gray-700">
+              <img
+                src={experience.image}
+                alt={experience.name}
+                onError={(e) => {
+                  e.currentTarget.style.display = 'none';
+                }}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          ) : (
+            <div className="h-48 md:h-60 bg-gradient-to-br from-blue-600 via-cyan-600 to-teal-500 flex flex-col items-center justify-center text-white px-6 text-center">
+              <span className="text-xs font-bold uppercase tracking-widest bg-white/20 px-3 py-1 rounded-full mb-3">
+                {experience.type} • {experience.region}
+              </span>
+              <p className="text-xl md:text-2xl font-bold">{experience.name}</p>
+            </div>
+          )}
 
           <div className="p-6 md:p-8 space-y-8">
             <div>
