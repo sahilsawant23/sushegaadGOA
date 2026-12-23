@@ -6320,6 +6320,16 @@ out body 300;`;
       });
     });
 
+    // Mount Modular Goa Beach Directory Routes
+    const { createBeachRouter } = require('./beachRoutes');
+    router.use(createBeachRouter({
+      pool,
+      authenticateToken,
+      verifyAdmin,
+      getOptionalUser,
+      logAdminAudit
+    }));
+
     // Mount Modular Community, Onboarding, Enquiries, Public Guides, Fraud & Impact Routes
     router.use(createCommunityRouter({
       pool,

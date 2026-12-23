@@ -592,3 +592,139 @@ test('Listing lifecycle: Admin reject with reason -> owner fix & resubmit -> Adm
   assert.equal(activeAfterApprove.status, 200);
   assert.equal(activeAfterApprove.body.some((r) => r.id === listingId && r.status === 'Active'), true);
 });
+
+test('Goa Beach Directory: 54 unique beaches, zero business leaks, alias resolution & taluka filters', async () => {
+  const [allRes, tiswadiRes, keriSearch, hollantSearch, lvSearch, querimDetail, keriDetail, ozranDetail, lvDetail, hollantDetail, missingRes, nearbyRes] = await Promise.all([
+    api('/beaches'),
+    api('/beaches?region=North%20Goa&taluka=Tiswadi'),
+    api('/beaches?search=Keri'),
+    api('/beaches?search=Hollant'),
+    api('/beaches?search=Little%20Vagator'),
+    api('/beaches/querim'),
+    api('/beaches/keri'),
+    api('/beaches/ozran'),
+    api('/beaches/little-vagator'),
+    api('/beaches/hollant'),
+    api('/beaches/non-existent-beach-xyz'),
+    api('/beaches/arambol/nearby-local')
+  ]);
+
+  assert.equal(allRes.status, 200);
+  assert.ok(Array.isArray(allRes.body));
+  assert.ok(allRes.body.length >= 54, `Expected >= 54 beaches, got ${allRes.body.length}`);
+
+  // No duplicates by id or slug, and Curlies shack is never listed as a beach
+  const ids = new Set(allRes.body.map((b) => b.id));
+  const slugs = new Set(allRes.body.map((b) => b.slug));
+  assert.equal(ids.size, allRes.body.length);
+  assert.equal(slugs.size, allRes.body.length);
+  assert.equal(allRes.body.some((b) => b.name.toLowerCase().includes('curlies')), false);
+
+  // Required new & preserved beaches check
+  const requiredSlugs = [
+    'querim', 'kalacha', 'arambol', 'mandrem', 'ashvem', 'morjim',
+    'chapora', 'ozran', 'sinquerim', 'coco', 'kegdole',
+    'miramar', 'caranzalem', 'dona-paula', 'vaiguinim', 'bambolim', 'siridao',
+    'bogmalo', 'baina', 'hansa', 'majorda', 'dharvalem',
+    'polem', 'calangute', 'palolem', 'anjuna', 'vagator'
+  ];
+  for (const s of requiredSlugs) {
+    assert.ok(ids.has(s) || slugs.has(s), `Missing expected beach: ${s}`);
+  }
+
+  // Taluka filter check (Tiswadi = 6 beaches)
+  assert.equal(tiswadiRes.status, 200);
+  assert.equal(tiswadiRes.body.length, 6);
+
+  // Alias search checks
+  assert.ok(keriSearch.body.some((b) => b.id === 'querim'));
+  assert.ok(hollantSearch.body.some((b) => b.id === 'holland-issorsim'));
+  assert.ok(lvSearch.body.some((b) => b.id === 'ozran'));
+
+  // Alias detail resolution -> canonical single entries
+  assert.equal(querimDetail.status, 200);
+  assert.equal(keriDetail.status, 200);
+  assert.equal(querimDetail.body.id, keriDetail.body.id);
+
+  assert.equal(ozranDetail.status, 200);
+  assert.equal(lvDetail.status, 200);
+  assert.equal(ozranDetail.body.id, lvDetail.body.id);
+
+  assert.equal(hollantDetail.status, 200);
+  assert.equal(hollantDetail.body.id, 'holland-issorsim');
+
+  assert.equal(missingRes.status, 404);
+  assert.equal(nearbyRes.status, 200);
+  assert.ok(Array.isArray(nearbyRes.body.shacks));
+  assert.ok(Array.isArray(nearbyRes.body.guides));
+});
+
+test('Goa Beach Admin RBAC: Tourists & Vendors blocked (401/403); Admin CRUD & publish toggle works', async () => {
+  const unauth = await api('/admin/beaches', {
+    method: 'POST',
+    body: JSON.stringify({ name: 'Unauthorized Beach', region: 'North Goa', taluka: 'Bardez', description: 'Blocked' })
+  });
+  assert.equal(unauth.status, 401);
+
+  const touristLogin = await api('/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'demo@goa.com', password: 'password123', expectedRole: 'user' })
+  });
+  assert.equal(touristLogin.status, 200);
+  const forbiddenCreate = await api('/admin/beaches', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${touristLogin.body.token}` },
+    body: JSON.stringify({ name: 'Forbidden Beach', region: 'North Goa', taluka: 'Bardez', description: 'Blocked' })
+  });
+  assert.equal(forbiddenCreate.status, 403);
+
+  const admLogin = await api('/admin/login', {
+    method: 'POST',
+    body: JSON.stringify({ email: 'admin@sushegaadgoa.com', password: 'admin123' })
+  });
+  assert.equal(admLogin.status, 200);
+  const admHeaders = { Authorization: `Bearer ${admLogin.body.token}` };
+
+  const slugName = `Audit Cove ${Date.now()}`;
+  const createRes = await api('/admin/beaches', {
+    method: 'POST',
+    headers: admHeaders,
+    body: JSON.stringify({
+      name: slugName,
+      aliases: ['Audit Cove Alias'],
+      region: 'South Goa',
+      taluka: 'Canacona',
+      village: 'Audit Test',
+      description: 'Temporary test beach verifying admin CRUD.',
+      lat: 15.0501,
+      lng: 73.9801,
+      isPublished: false,
+      verificationStatus: 'Pending Verification'
+    })
+  });
+  assert.equal(createRes.status, 201);
+  const createdId = createRes.body.beach.id;
+
+  // Unpublished beach must be hidden from public /beaches
+  const pubHidden = await api(`/beaches/${createdId}`);
+  assert.equal(pubHidden.status, 404);
+
+  // Admin publishes and verifies
+  const updRes = await api(`/admin/beaches/${createdId}`, {
+    method: 'PUT',
+    headers: admHeaders,
+    body: JSON.stringify({ isPublished: true, verificationStatus: 'Verified' })
+  });
+  assert.equal(updRes.status, 200);
+  assert.equal(updRes.body.beach.isPublished, true);
+
+  const pubVisible = await api(`/beaches/${createdId}`);
+  assert.equal(pubVisible.status, 200);
+
+  // Cleanup test beach
+  const delRes = await api(`/admin/beaches/${createdId}`, {
+    method: 'DELETE',
+    headers: admHeaders
+  });
+  assert.equal(delRes.status, 200);
+});

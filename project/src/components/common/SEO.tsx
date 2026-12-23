@@ -5,6 +5,8 @@ interface SEOProps {
   description?: string;
   keywords?: string;
   ogImage?: string;
+  canonicalPath?: string;
+  structuredData?: Record<string, unknown> | null;
 }
 
 const SEO: React.FC<SEOProps> = ({
@@ -12,6 +14,8 @@ const SEO: React.FC<SEOProps> = ({
   description = 'Explore pristine Goa beaches, verified local guides, authentic shacks, self-drive vehicle rentals, and curated tour packages with Sushegaad GOA.',
   keywords = 'Goa travel, Goa beach rentals, self-drive car rental Goa, Goa tour packages, Sushegaad Goa, Goa local guides, Goa shacks',
   ogImage = '/og-image.jpg',
+  canonicalPath,
+  structuredData = null,
 }) => {
   useEffect(() => {
     const fullTitle = title.includes('Sushegaad GOA') ? title : `${title} | Sushegaad GOA`;
@@ -40,7 +44,29 @@ const SEO: React.FC<SEOProps> = ({
     updateMetaTag('og:image', ogImage, true);
     updateMetaTag('twitter:card', 'summary_large_image', true);
 
-  }, [title, description, keywords, ogImage]);
+    if (canonicalPath) {
+      let canonicalLink = document.querySelector('link[rel="canonical"]') as HTMLLinkElement | null;
+      if (!canonicalLink) {
+        canonicalLink = document.createElement('link');
+        canonicalLink.rel = 'canonical';
+        document.head.appendChild(canonicalLink);
+      }
+      canonicalLink.href = `${window.location.origin}${canonicalPath}`;
+    }
+
+    const scriptId = 'seo-structured-data';
+    const existingScript = document.getElementById(scriptId);
+    if (structuredData) {
+      const scriptEl = existingScript || document.createElement('script');
+      scriptEl.id = scriptId;
+      scriptEl.setAttribute('type', 'application/ld+json');
+      scriptEl.textContent = JSON.stringify(structuredData);
+      if (!existingScript) document.head.appendChild(scriptEl);
+    } else if (existingScript) {
+      existingScript.remove();
+    }
+
+  }, [title, description, keywords, ogImage, canonicalPath, structuredData]);
 
   return null;
 };

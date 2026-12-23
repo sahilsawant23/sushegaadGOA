@@ -15,6 +15,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useNavigate } from 'react-router-dom';
 import { EventsTab } from '../components/admin/EventsTab';
+import { BeachesTab } from '../components/admin/BeachesTab';
 import toast from 'react-hot-toast';
 
 interface User {
@@ -139,7 +140,7 @@ const AdminDashboard: React.FC = () => {
   const [events, setEvents] = useState<Event[]>([]);
   const [destinations, setDestinations] = useState<any[]>([]);
 
-  const [activeTab, setActiveTab] = useState<'overview' | 'impact' | 'users' | 'bookings' | 'payments' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'settings'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'impact' | 'users' | 'bookings' | 'payments' | 'rentals' | 'guides' | 'vendors' | 'messages' | 'reviews' | 'events' | 'beaches' | 'settings'>('overview');
   const [impactSummary, setImpactSummary] = useState<any>(null);
   const [fraudReports, setFraudReports] = useState<any[]>([]);
   const [marketplaceProductsAdmin, setMarketplaceProductsAdmin] = useState<any[]>([]);
@@ -577,6 +578,7 @@ const AdminDashboard: React.FC = () => {
     { id: 'vendors' as const, icon: Shield, label: 'Local Business Approvals', group: 'Partner Approvals' },
     { id: 'guides' as const, icon: Award, label: 'Guides & Verification', group: 'Partner Approvals' },
     { id: 'rentals' as const, icon: Bike, label: 'Scooter & Car Rentals', group: 'Partner Approvals' },
+    { id: 'beaches' as const, icon: MapPin, label: 'Beaches Directory', group: 'Partner Approvals' },
     { id: 'users' as const, icon: Users, label: 'User Directory', group: 'Directory & System' },
     { id: 'messages' as const, icon: MessageSquare, label: 'Inbound Messages', group: 'Directory & System' },
     { id: 'reviews' as const, icon: Star, label: 'User Reviews', group: 'Directory & System' },
@@ -2026,6 +2028,18 @@ const AdminDashboard: React.FC = () => {
                     </div>
                   )}
                 </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'beaches' && (
+              <motion.div
+                key="beaches"
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.3 }}
+              >
+                <BeachesTab token={localStorage.getItem('token')} />
               </motion.div>
             )}
 

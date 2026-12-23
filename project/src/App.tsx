@@ -91,6 +91,9 @@ const AppContent = () => {
           <Route path="/experiences" element={<Experiences />} />
           <Route path="/destinations" element={<Destinations />} />
           <Route path="/destinations/:regionName" element={<RegionDetails />} />
+          <Route path="/beaches" element={<Destinations />} />
+          <Route path="/beaches/:region" element={<Destinations />} />
+          <Route path="/beaches/:region/:id" element={<BeachDetails />} />
           <Route path="/destination/beach/:id" element={<BeachDetails />} />
           <Route path="/destination/temple/:id" element={<TempleDetails />} />
           <Route path="/destination/church/:id" element={<ChurchDetails />} />

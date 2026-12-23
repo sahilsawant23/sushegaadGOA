@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { MapPin, Users, Filter, Search, Heart } from 'lucide-react';
-import { goaBeaches, getBeachesByRegion } from '../data/beachesData';
+import { MapPin, Users, Filter, Search, Heart, Compass, ShieldAlert, Waves } from 'lucide-react';
+import { goaBeaches, getBeachesByRegion, GOA_BEACH_TALUKAS, getBeachCanonicalPath } from '../data/beachesData';
 import { getWaterfallsByRegion } from '../data/waterfallData';
 import { getTemplesByRegion } from '../data/templeData';
 import { useWishlist } from '../context/WishlistContext'; // Import Wishlist Context
 import TempleList from './TempleList';
 import ChurchList from './ChurchesList';
-import { API_BASE_URL, getImageUrl } from '../config';
+import { API_BASE_URL } from '../config';
 import WaterfallList from './WaterfallList';
 import AuthenticList from './AuthenticList';
 import CultureList from './CultureList';
@@ -17,6 +17,7 @@ const Destinations: React.FC = () => {
   const { region } = useParams<{ region?: string }>();
   const [searchParams] = useSearchParams();
   const [selectedRegion, setSelectedRegion] = useState<'all' | 'South Goa' | 'North Goa'>('all');
+  const [selectedTaluka, setSelectedTaluka] = useState<string>('all');
   const [selectedCrowdLevel, setSelectedCrowdLevel] = useState<'all' | 'Deserted' | 'Peaceful' | 'Moderate' | 'Crowded'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [viewMode, setViewMode] = useState<'beaches' | 'temples' | 'churches' | 'waterfalls' | 'authentic' | 'culture'>('beaches');
@@ -46,64 +47,42 @@ const Destinations: React.FC = () => {
   }, [region]);
 
   const [realtimeBeaches, setRealtimeBeaches] = useState<any[]>(goaBeaches);
+  const [loadingBeaches, setLoadingBeaches] = useState<boolean>(false);
+  const [beachesError, setBeachesError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
-    fetch(`${API_BASE_URL}/realtime/places?category=beaches`)
-      .then(res => res.ok ? res.json() : [])
-      .then((data: any[]) => {
-        if (isMounted && Array.isArray(data) && data.length > 0) {
-          const apiBeaches = data.filter((item: any) => 
-            item.type === 'Beach' || item.type === 'Beach Shack' || (item.name && item.name.toLowerCase().includes('beach'))
-          );
-          if (apiBeaches.length > 0) {
-            setRealtimeBeaches(prev => {
-              // Merge API beaches into list without duplicating IDs
-              const existingIds = new Set(prev.map(p => String(p.id)));
-              const newItems = apiBeaches.filter(b => !existingIds.has(String(b.id)));
-              return [...prev, ...newItems];
-            });
-          }
+    setLoadingBeaches(true);
+    setBeachesError(null);
+    fetch(`${API_BASE_URL}/beaches`)
+      .then(res => (res.ok ? res.json() : null))
+      .then((data: any[] | null) => {
+        if (!isMounted) return;
+        if (Array.isArray(data) && data.length > 0) {
+          // Merge verified API beach records with static defaults preserving zero duplicates
+          const staticById = new Map(goaBeaches.map(b => [b.id, b]));
+          const merged = data.map((row: any) => {
+            const localMatch = staticById.get(row.id) || {};
+            return {
+              ...localMatch,
+              ...row,
+              image: row.image || (row.imageVerified ? (localMatch as any).image : ''),
+              images: Array.isArray(row.images) && row.images.length > 0 ? row.images : (localMatch as any).images || [],
+              coordinates: row.coordinates || (localMatch as any).coordinates
+            };
+          });
+          setRealtimeBeaches(merged);
         }
       })
-      .catch(() => {});
-
-    // Merge Admin-Approved Partner Beach Shacks live into Destinations
-    const fetchApprovedShacks = () => {
-      fetch(`${API_BASE_URL}/vendors/listings?status=Active`)
-        .then(res => (res.ok ? res.json() : []))
-        .then((rows: any[]) => {
-          if (!isMounted || !Array.isArray(rows)) return;
-          const approvedShacks = rows
-            .filter((r: any) => {
-              const t = String(r.type || '').toLowerCase();
-              return t.includes('shack') && !t.includes('water');
-            })
-            .map((r: any) => ({
-              id: `shack-${r.id}`,
-              name: r.title,
-              region: String(r.location || '').toLowerCase().includes('south') ? 'South Goa' : 'North Goa',
-              crowdLevel: 'Moderate',
-              type: r.type || 'Beach Shack',
-              image: r.image_url ? getImageUrl(r.image_url) : 'https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=800&q=80',
-              description: r.description || `Verified ${r.type || 'Beach Shack'} at ${r.location}. Hosted by ${r.owner_name || r.ownerName || 'Goan Partner'}.`,
-              highlights: [r.location || 'Goa Coast', r.capacity_inventory || 'Beachfront Tables']
-            }));
-          if (approvedShacks.length > 0) {
-            setRealtimeBeaches(prev => {
-              const nonShack = prev.filter(p => !String(p.id).startsWith('shack-'));
-              return [...approvedShacks, ...nonShack];
-            });
-          }
-        })
-        .catch(() => {});
-    };
-    fetchApprovedShacks();
-    const timer = setInterval(fetchApprovedShacks, 8000);
+      .catch(() => {
+        if (isMounted) setBeachesError('Showing offline directory cache; live beach updates temporarily unavailable.');
+      })
+      .finally(() => {
+        if (isMounted) setLoadingBeaches(false);
+      });
 
     return () => {
       isMounted = false;
-      clearInterval(timer);
     };
   }, []);
 
@@ -117,15 +96,31 @@ const Destinations: React.FC = () => {
     }
   };
 
+  const availableTalukas = selectedRegion === 'all'
+    ? [...GOA_BEACH_TALUKAS['North Goa'], ...GOA_BEACH_TALUKAS['South Goa']]
+    : GOA_BEACH_TALUKAS[selectedRegion];
+
+  const handleRegionSelect = (r: 'all' | 'North Goa' | 'South Goa') => {
+    setSelectedRegion(r);
+    if (r !== 'all' && selectedTaluka !== 'all' && !GOA_BEACH_TALUKAS[r].includes(selectedTaluka)) {
+      setSelectedTaluka('all');
+    }
+  };
+
   const filteredBeaches = realtimeBeaches.filter(beach => {
-
     const matchesRegion = selectedRegion === 'all' || beach.region === selectedRegion;
+    const matchesTaluka = selectedTaluka === 'all' || (beach.taluka || '').toLowerCase() === selectedTaluka.toLowerCase();
     const matchesCrowd = selectedCrowdLevel === 'all' || (beach.crowdLevel && beach.crowdLevel === selectedCrowdLevel);
-    const matchesSearch = (beach.name && beach.name.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (beach.description && beach.description.toLowerCase().includes(searchQuery.toLowerCase())) ||
-      (Array.isArray(beach.highlights) && beach.highlights.some((h: string) => h && h.toLowerCase().includes(searchQuery.toLowerCase())));
+    const sq = searchQuery.toLowerCase().trim();
+    const matchesSearch = !sq ||
+      (beach.name && beach.name.toLowerCase().includes(sq)) ||
+      (beach.taluka && beach.taluka.toLowerCase().includes(sq)) ||
+      (beach.village && beach.village.toLowerCase().includes(sq)) ||
+      (Array.isArray(beach.aliases) && beach.aliases.some((a: string) => a && a.toLowerCase().includes(sq))) ||
+      (beach.description && beach.description.toLowerCase().includes(sq)) ||
+      (Array.isArray(beach.highlights) && beach.highlights.some((h: string) => h && h.toLowerCase().includes(sq)));
 
-    return matchesRegion && matchesCrowd && matchesSearch;
+    return matchesRegion && matchesTaluka && matchesCrowd && matchesSearch;
   });
 
   const regions = [
@@ -222,7 +217,7 @@ const Destinations: React.FC = () => {
                     key={region.name}
                     whileHover={{ scale: 1.02 }}
                     className="relative rounded-2xl overflow-hidden cursor-pointer shadow-lg group"
-                    onClick={() => setSelectedRegion(region.name as any)}
+                    onClick={() => handleRegionSelect(region.name as any)}
                   >
                     <div className="absolute inset-0 bg-black bg-opacity-40 group-hover:bg-opacity-30 transition-all duration-300" />
                     <img
@@ -244,39 +239,66 @@ const Destinations: React.FC = () => {
               </div>
             </motion.section>
 
-            {/* Search and Filters */}
-            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md p-6 mb-12 transition-colors duration-200">
+            {/* Directory Distinction Callout */}
+            <div className="mb-8 rounded-2xl bg-blue-50/80 dark:bg-slate-800/90 border border-blue-200/80 dark:border-slate-700 p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-start gap-3">
+                <Compass className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white">
+                    Public Coastlines vs Local Businesses
+                  </p>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
+                    This directory lists Goa&apos;s public beaches only. Independent businesses (including beach shacks such as Curlies, restaurants, water sports, and local guides) appear under each beach&apos;s &ldquo;Explore Local&rdquo; section or their dedicated portals.
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 text-xs font-bold">
+                <Link to="/discover?category=shack" className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500">Beach Shacks</Link>
+                <Link to="/discover" className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500">Local Businesses</Link>
+                <Link to="/tours?category=Adventure" className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500">Water Sports</Link>
+                <Link to="/guides" className="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-blue-500">Local Guides</Link>
+              </div>
+            </div>
+
+            {beachesError && (
+              <div className="mb-6 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200">
+                {beachesError}
+              </div>
+            )}
+
+            {/* Search and Hierarchical Region -> Taluka Filters */}
+            <div className="bg-white dark:bg-gray-800 rounded-xl shadow-md p-6 mb-10 transition-colors duration-200 space-y-5">
               <div className="flex flex-col md:flex-row gap-6 justify-between items-center">
                 {/* Search */}
                 <div className="relative w-full md:w-96">
                   <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-5 w-5" />
                   <input
                     type="text"
-                    placeholder="Search beaches..."
+                    placeholder="Search beaches or alt names (e.g. Keri, Hollant, Little Vagator)..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-10 pr-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400"
+                    className="w-full pl-10 pr-4 py-2 border border-gray-200 dark:border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none bg-white dark:bg-gray-700 text-gray-900 dark:text-white placeholder-gray-400 text-sm"
                   />
                 </div>
 
                 {/* Filters */}
                 <div className="flex flex-wrap gap-4 items-center">
                   <div className="flex bg-gray-100 dark:bg-gray-700 rounded-lg p-1">
-                    {['all', 'North Goa', 'South Goa'].map((region) => (
+                    {(['all', 'North Goa', 'South Goa'] as const).map((regionOpt) => (
                       <button
-                        key={region}
-                        onClick={() => setSelectedRegion(region as any)}
-                        className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${selectedRegion === region
+                        key={regionOpt}
+                        onClick={() => handleRegionSelect(regionOpt)}
+                        className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${selectedRegion === regionOpt
                           ? 'bg-white dark:bg-gray-600 text-blue-600 dark:text-blue-400 shadow-sm'
                           : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white'
                           }`}
                       >
-                        {region === 'all' ? 'All Regions' : region}
+                        {regionOpt === 'all' ? 'All Regions' : regionOpt}
                       </button>
                     ))}
                   </div>
 
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {['all', 'Deserted', 'Peaceful', 'Moderate', 'Crowded'].map((level) => (
                       <button
                         key={level}
@@ -292,46 +314,97 @@ const Destinations: React.FC = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Taluka Filter Hierarchy */}
+              <div className="pt-4 border-t border-gray-100 dark:border-gray-700 flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-gray-400 mr-2">Taluka:</span>
+                <button
+                  onClick={() => setSelectedTaluka('all')}
+                  className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                    selectedTaluka === 'all'
+                      ? 'bg-blue-600 text-white'
+                      : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                  }`}
+                >
+                  All Talukas ({realtimeBeaches.filter(b => selectedRegion === 'all' || b.region === selectedRegion).length})
+                </button>
+                {availableTalukas.map((t) => (
+                  <button
+                    key={t}
+                    onClick={() => setSelectedTaluka(t)}
+                    className={`px-3 py-1 rounded-full text-xs font-semibold transition ${
+                      selectedTaluka === t
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+                    }`}
+                  >
+                    {t}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Results */}
-            <div className="flex justify-between items-center mb-8">
+            <div className="flex flex-wrap justify-between items-center gap-2 mb-8">
               <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
                 {selectedRegion === 'all' ? 'All Beaches' : `${selectedRegion} Beaches`}
+                {selectedTaluka !== 'all' ? ` • ${selectedTaluka} Taluka` : ''}
                 <span className="text-gray-500 dark:text-gray-400 text-lg font-normal ml-2">({filteredBeaches.length})</span>
               </h2>
+              {loadingBeaches && <span className="text-xs text-blue-600 dark:text-blue-400 font-semibold">Syncing verified directory...</span>}
             </div>
             {/* Beaches Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
               {filteredBeaches.map((beach, index) => {
                 const isWishlisted = isInWishlist(String(beach.id), 'beach');
+                const canonicalUrl = getBeachCanonicalPath(beach);
+                const mapQuery = beach.coordinates?.lat && beach.coordinates?.lng
+                  ? `${beach.coordinates.lat},${beach.coordinates.lng}`
+                  : encodeURIComponent(`${beach.name} ${beach.taluka || ''} Goa`);
                 return (
                   <motion.div
                     key={String(beach.id)}
-                    initial={{ opacity: 0, y: 30 }}
+                    initial={{ opacity: 0, y: 20 }}
                     animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.6, delay: index * 0.1 }}
-                    className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow group"
+                    transition={{ duration: 0.4, delay: Math.min(index * 0.03, 0.3) }}
+                    className="bg-white dark:bg-gray-800 rounded-xl shadow-lg overflow-hidden hover:shadow-xl transition-shadow group flex flex-col"
                   >
-                    <div className="relative overflow-hidden">
-                      <img
-                        src={beach.image}
-                        alt={beach.name}
-                        className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
-                      />
-                      <div className="absolute top-4 left-4 bg-blue-600 text-white px-3 py-1 rounded-full text-sm font-semibold">
-                        {beach.region}
+                    <div className="relative overflow-hidden h-48 bg-slate-100 dark:bg-slate-700">
+                      {beach.image && beach.imageVerified !== false ? (
+                        <img
+                          src={beach.image}
+                          alt={`${beach.name} in ${beach.taluka || ''} ${beach.region}`}
+                          loading="lazy"
+                          className="w-full h-48 object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-48 flex flex-col items-center justify-center bg-gradient-to-br from-sky-100 via-cyan-50 to-amber-50 dark:from-slate-800 dark:to-slate-900 text-slate-500 dark:text-slate-300 px-4 text-center">
+                          <Waves className="h-9 w-9 text-sky-600 dark:text-sky-400 mb-2 opacity-80" />
+                          <span className="text-xs font-bold uppercase tracking-wider">{beach.taluka || beach.region} Coastline</span>
+                          <span className="text-[11px] opacity-75 mt-0.5">Verified photograph pending</span>
+                        </div>
+                      )}
+                      <div className="absolute top-3 left-3 flex flex-wrap gap-1.5">
+                        <span className="bg-blue-600 text-white px-2.5 py-1 rounded-full text-xs font-semibold">
+                          {beach.region}
+                        </span>
+                        {beach.taluka && (
+                          <span className="bg-slate-900/75 text-white px-2.5 py-1 rounded-full text-xs font-semibold backdrop-blur-sm">
+                            {beach.taluka}
+                          </span>
+                        )}
                       </div>
 
                       {/* Like Button */}
                       <button
                         onClick={(e) => toggleWishlist(e, beach)}
-                        className="absolute top-4 right-4 p-2 rounded-full bg-white dark:bg-gray-700 shadow-md hover:scale-110 transition-transform z-10"
+                        aria-label={`Save ${beach.name} to wishlist`}
+                        className="absolute top-3 right-3 p-2 rounded-full bg-white dark:bg-gray-700 shadow-md hover:scale-110 transition-transform z-10"
                       >
-                        <Heart className={`h-5 w-5 ${isWishlisted ? 'fill-red-500 text-red-500' : 'text-gray-400 dark:text-gray-300'}`} />
+                        <Heart className={`h-4 w-4 ${isWishlisted ? 'fill-red-500 text-red-500' : 'text-gray-400 dark:text-gray-300'}`} />
                       </button>
 
-                      <div className="absolute top-16 right-4 bg-white dark:bg-gray-900 bg-opacity-90 dark:bg-opacity-90 px-2 py-1 rounded-full">
+                      <div className="absolute bottom-3 right-3 bg-white/95 dark:bg-gray-900/90 px-2.5 py-0.5 rounded-full shadow-sm">
                         <span className={`text-xs font-semibold ${beach.crowdLevel === 'Deserted' ? 'text-green-600 dark:text-green-400' :
                           beach.crowdLevel === 'Peaceful' ? 'text-blue-600 dark:text-blue-400' :
                             beach.crowdLevel === 'Moderate' ? 'text-orange-600 dark:text-orange-400' :
@@ -342,18 +415,30 @@ const Destinations: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="p-6">
-                      <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-2">{beach.name}</h3>
-                      <p className="text-gray-600 dark:text-gray-300 mb-4 line-clamp-3">{beach.description}</p>
+                    <div className="p-6 flex flex-col flex-grow">
+                      <div className="flex items-start justify-between gap-2 mb-1">
+                        <h3 className="text-xl font-bold text-gray-900 dark:text-white">{beach.name}</h3>
+                        {beach.verificationStatus === 'Needs Location Review' && (
+                          <span title={beach.verificationNotes || 'Location or public access flagged for Admin review'} className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 shrink-0">
+                            <ShieldAlert className="h-3 w-3" /> Advisory
+                          </span>
+                        )}
+                      </div>
+                      {Array.isArray(beach.aliases) && beach.aliases.length > 0 && (
+                        <p className="text-xs text-blue-600 dark:text-blue-400 font-medium mb-2">
+                          Also known as: {beach.aliases.slice(0, 3).join(', ')}
+                        </p>
+                      )}
+                      <p className="text-gray-600 dark:text-gray-300 mb-4 line-clamp-3 text-sm">{beach.shortIntro || beach.description}</p>
 
-                      <div className="flex items-center justify-between mb-4">
+                      <div className="flex items-center justify-between mb-4 mt-auto">
                         <div className="flex items-center space-x-1">
                           <MapPin className="h-4 w-4 text-gray-400" />
-                          <span className="text-sm text-gray-500 dark:text-gray-400">{beach.distanceFromPanaji}</span>
+                          <span className="text-xs text-gray-500 dark:text-gray-400">{beach.village || beach.distanceFromPanaji}</span>
                         </div>
                         <div className="flex items-center space-x-1">
                           <Users className="h-4 w-4 text-gray-400" />
-                          <span className="text-sm text-gray-500 dark:text-gray-400">{beach.accessibility}</span>
+                          <span className="text-xs text-gray-500 dark:text-gray-400">{beach.accessibility}</span>
                         </div>
                       </div>
 
@@ -367,34 +452,24 @@ const Destinations: React.FC = () => {
                               {highlight}
                             </span>
                           ))}
-                          {(beach.highlights || []).length > 3 && (
-                            <span className="text-xs text-gray-500 dark:text-gray-400">
-                              +{beach.highlights.length - 3} more
-                            </span>
-                          )}
                         </div>
                       </div>
 
-                      <div className="flex flex-col gap-3">
-                        <div className="text-sm text-gray-600 dark:text-gray-300">
-                          Best for: {(beach.bestFor || []).slice(0, 2).join(', ')}
-                        </div>
-                        <div className="grid grid-cols-2 gap-3 mt-3">
-                          <Link
-                            to={`/destination/beach/${beach.id}`}
-                            className="btn-primary !px-4 !py-2.5 !text-sm font-bold shadow-md hover:shadow-lg transition-all"
-                          >
-                            Explore ➔
-                          </Link>
-                          <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(beach.name + " beach Goa")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn-secondary !px-4 !py-2.5 !text-sm font-semibold border-2 hover:border-amber-500 transition-all inline-flex items-center justify-center gap-1.5"
-                          >
-                            <MapPin className="h-4 w-4" /> Map
-                          </a>
-                        </div>
+                      <div className="grid grid-cols-2 gap-3 pt-2 border-t border-gray-100 dark:border-gray-700">
+                        <Link
+                          to={canonicalUrl}
+                          className="btn-primary !px-4 !py-2.5 !text-sm font-bold shadow-md hover:shadow-lg transition-all text-center"
+                        >
+                          Explore
+                        </Link>
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${mapQuery}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="btn-secondary !px-4 !py-2.5 !text-sm font-semibold border-2 hover:border-amber-500 transition-all inline-flex items-center justify-center gap-1.5"
+                        >
+                          <MapPin className="h-4 w-4" /> Map
+                        </a>
                       </div>
                     </div>
                   </motion.div>

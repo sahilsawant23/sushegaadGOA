@@ -1,17 +1,29 @@
 export interface Beach {
   id: string;
+  slug?: string;
   name: string;
+  aliases?: string[];
   region: 'South Goa' | 'North Goa';
+  taluka?: string;
+  village?: string;
+  shortIntro?: string;
   description: string;
+  atmosphere?: string;
   highlights: string[];
   activities: string[];
   accessibility: 'Easy' | 'Moderate' | 'Difficult';
+  transportInfo?: string;
+  parkingInfo?: string;
+  swimmingSafety?: string;
   crowdLevel: 'Deserted' | 'Peaceful' | 'Moderate' | 'Crowded';
   bestFor: string[];
   nearbyAttractions: string[];
+  nearbyBeaches?: string[];
   facilities: string[];
+  responsibleGuidance?: string;
   image: string;
   images: string[];
+  imageVerified?: boolean;
   coordinates: {
     lat: number;
     lng: number;
@@ -20,9 +32,17 @@ export interface Beach {
   bestTimeToVisit: string[];
   bestSeason?: string;
   safetyTips?: string;
+  isPublished?: boolean;
+  verificationStatus?: 'Verified' | 'Pending Verification' | 'Needs Location Review';
+  verificationNotes?: string;
 }
 
-export const goaBeaches: Beach[] = [
+export const GOA_BEACH_TALUKAS: Record<'North Goa' | 'South Goa', string[]> = {
+  'North Goa': ['Pernem', 'Bardez', 'Tiswadi'],
+  'South Goa': ['Mormugao', 'Salcete', 'Quepem', 'Canacona']
+};
+
+export const RAW_EXISTING_BEACHES: Beach[] = [
   // South Goa Beaches
   {
     id: 'polem',
@@ -1163,6 +1183,798 @@ export const goaBeaches: Beach[] = [
   }
 ];
 
+interface BeachTaxonomyPatch {
+  slug?: string;
+  taluka: string;
+  village: string;
+  aliases?: string[];
+  nearbyBeaches?: string[];
+  imageOverride?: string;
+  imageVerified?: boolean;
+  verificationStatus?: Beach['verificationStatus'];
+  verificationNotes?: string;
+  parkingInfo?: string;
+  responsibleGuidance?: string;
+}
+
+const EXISTING_BEACH_TAXONOMY: Record<string, BeachTaxonomyPatch> = {
+  polem: { taluka: 'Canacona', village: 'Loliem / Polem', aliases: ['Polem'], nearbyBeaches: ['xendrem', 'galgibaga'], parkingInfo: 'Not verified' },
+  xendrem: { taluka: 'Canacona', village: 'Loliem / Xendrem', aliases: ['Xendrem'], nearbyBeaches: ['polem', 'galgibaga'], imageOverride: '', imageVerified: false, parkingInfo: 'Not verified' },
+  galgibaga: { taluka: 'Canacona', village: 'Galgibaga / Mashem', aliases: ['Galgibaga', 'Turtle Beach South Goa'], nearbyBeaches: ['talpona', 'xendrem', 'polem'] },
+  talpona: { taluka: 'Canacona', village: 'Talpona', aliases: ['Talpona'], nearbyBeaches: ['galgibaga', 'rajbag', 'patnem'], parkingInfo: 'Not verified' },
+  rajbag: { taluka: 'Canacona', village: 'Tarir / Canacona', aliases: ['Rajbag', 'Rajbagh Beach'], nearbyBeaches: ['patnem', 'talpona'], parkingInfo: 'Not verified' },
+  patnem: { taluka: 'Canacona', village: 'Patnem / Canacona', aliases: ['Patnem'], nearbyBeaches: ['rajbag', 'colomb', 'palolem'] },
+  colomb: { taluka: 'Canacona', village: 'Palolem / Colomb', aliases: ['Colomb'], nearbyBeaches: ['patnem', 'palolem'] },
+  palolem: { taluka: 'Canacona', village: 'Palolem / Canacona', aliases: ['Palolem'], nearbyBeaches: ['colomb', 'patnem', 'butterfly'] },
+  butterfly: { taluka: 'Canacona', village: 'Palolem / Agonda Headland', aliases: ['Butterfly'], nearbyBeaches: ['palolem', 'agonda'], parkingInfo: 'Park at Palolem or Agonda boat launch points' },
+  agonda: { taluka: 'Canacona', village: 'Agonda', aliases: ['Agonda'], nearbyBeaches: ['cola', 'butterfly', 'palolem'] },
+  cola: { taluka: 'Canacona', village: 'Khola (Cola)', aliases: ['Cola', 'Khola Beach'], nearbyBeaches: ['agonda', 'kakolem', 'dharvalem'] },
+  kakolem: { taluka: 'Canacona', village: 'Khola', aliases: ['Kakolem', 'Kakolem Beach', 'Tiger Beach'], nearbyBeaches: ['cola', 'cabo-de-rama'] },
+  'cabo-de-rama': { taluka: 'Canacona', village: 'Canaguinim / Khola', aliases: ['Cabo de Rama', 'Pebble Beach'], nearbyBeaches: ['kakolem', 'canaguinim'] },
+  canaguinim: { taluka: 'Quepem', village: 'Naqueri-Betul / Canaguinim', aliases: ['Canaguinim'], nearbyBeaches: ['cabo-de-rama', 'betul', 'dharvalem'], parkingInfo: 'Not verified' },
+  betul: { taluka: 'Quepem', village: 'Betul', aliases: ['Betul'], nearbyBeaches: ['mobor', 'canaguinim'], imageOverride: 'https://commons.wikimedia.org/wiki/Special:FilePath/Betul(Goa)_Lighthouse.jpg?width=960', imageVerified: true, parkingInfo: 'Not verified' },
+  mobor: { taluka: 'Salcete', village: 'Cavelossim / Mobor', aliases: ['Mobor'], nearbyBeaches: ['cavelossim', 'betul'] },
+  cavelossim: { taluka: 'Salcete', village: 'Cavelossim', aliases: ['Cavelossim'], nearbyBeaches: ['mobor', 'fatrade-carmona'] },
+  'fatrade-carmona': { taluka: 'Salcete', village: 'Carmona / Fatrade', aliases: ['Fatrade', 'Carmona Beach', 'Zalor Beach'], nearbyBeaches: ['cavelossim', 'varca'] },
+  varca: { taluka: 'Salcete', village: 'Varca', aliases: ['Varca'], nearbyBeaches: ['fatrade-carmona', 'benaulim'] },
+  benaulim: { taluka: 'Salcete', village: 'Benaulim', aliases: ['Benaulim'], nearbyBeaches: ['varca', 'sernabatim', 'colva'] },
+  colva: { taluka: 'Salcete', village: 'Colva', aliases: ['Colva'], nearbyBeaches: ['sernabatim', 'betalbatim', 'benaulim'] },
+  sernabatim: { taluka: 'Salcete', village: 'Sernabatim', aliases: ['Sernabatim'], nearbyBeaches: ['colva', 'benaulim'] },
+  betalbatim: { taluka: 'Salcete', village: 'Betalbatim', aliases: ['Betalbatim', 'Sunset Beach Goa'], nearbyBeaches: ['colva', 'majorda'] },
+  utorda: { taluka: 'Salcete', village: 'Utorda', aliases: ['Utorda'], nearbyBeaches: ['majorda', 'arossim-cansaulim'] },
+  'arossim-cansaulim': { taluka: 'Mormugao', village: 'Arossim / Cansaulim', aliases: ['Arossim Beach', 'Cansaulim Beach', 'Arossim', 'Cansaulim'], nearbyBeaches: ['velsao', 'utorda'], verificationNotes: 'Cansaulim & Arossim villages fall administratively in Mormugao Taluka immediately north of Salcete.' },
+  'holland-issorsim': { slug: 'hollant', taluka: 'Mormugao', village: 'Issorcim', aliases: ['Hollant Beach', 'Hollant', 'Issorsim Beach', 'Issorcim'], nearbyBeaches: ['bogmalo', 'velsao'] },
+  velsao: { taluka: 'Mormugao', village: 'Velsao / Pale', aliases: ['Velsao'], nearbyBeaches: ['holland-issorsim', 'arossim-cansaulim'], verificationNotes: 'Administratively Velsao falls in Mormugao Taluka bordering Salcete.' },
+  candolim: { taluka: 'Bardez', village: 'Candolim', aliases: ['Candolim'], nearbyBeaches: ['sinquerim', 'calangute'] },
+  calangute: { taluka: 'Bardez', village: 'Calangute', aliases: ['Calangute', 'Queen of Beaches'], nearbyBeaches: ['candolim', 'baga'], imageOverride: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_at_Calangute.jpg?width=960', imageVerified: true },
+  baga: { taluka: 'Bardez', village: 'Calangute / Baga', aliases: ['Baga'], nearbyBeaches: ['calangute', 'anjuna'] },
+  anjuna: { taluka: 'Bardez', village: 'Anjuna', aliases: ['Anjuna'], nearbyBeaches: ['baga', 'ozran', 'vagator'], responsibleGuidance: 'Shacks like Curlies are independent coastal businesses at Anjuna. Keep the laterite cliff trails clean.' },
+  vagator: { taluka: 'Bardez', village: 'Vagator', aliases: ['Vagator', 'Big Vagator Beach'], nearbyBeaches: ['ozran', 'chapora', 'anjuna'] },
+  ashvem: { taluka: 'Pernem', village: 'Mandrem / Ashwem', aliases: ['Ashvem', 'Aswem Beach'], nearbyBeaches: ['morjim', 'mandrem'] },
+  mandrem: { taluka: 'Pernem', village: 'Mandrem', aliases: ['Mandrem'], nearbyBeaches: ['ashvem', 'arambol'] },
+  arambol: { taluka: 'Pernem', village: 'Arambol', aliases: ['Arambol', 'Harmal Beach'], nearbyBeaches: ['mandrem', 'kalacha', 'querim'] }
+};
+
+const NEW_GOA_BEACHES: Beach[] = [
+  // NORTH GOA — PERNEM TALUKA
+  {
+    id: 'querim',
+    slug: 'querim',
+    name: 'Querim Beach (Keri Beach)',
+    aliases: ['Querim Beach', 'Keri Beach', 'Keri', 'Querim'],
+    region: 'North Goa',
+    taluka: 'Pernem',
+    village: 'Querim (Keri)',
+    shortIntro: 'Goa’s northernmost sand spit bordered by towering casuarina pines and the Terekhol River ferry.',
+    description: 'Querim (locally Keri) Beach marks the northernmost tip of Goa along the Pernem coast. Backed by shady casuarina groves and bordered by the Terekhol River estuary leading across to Tiracol Fort, Querim remains remarkably uncommercialized and peaceful.',
+    atmosphere: 'Peaceful, river-estuary tip, pine-shaded',
+    highlights: ['Northernmost beach of Goa', 'Terekhol River ferry to Fort Tiracol', 'Thick casuarina pine grove'],
+    activities: ['Ferry ride across Terekhol River', 'Heritage visit to Tiracol Fort', 'Peaceful sunset walks'],
+    accessibility: 'Easy',
+    transportInfo: 'Accessible via coastal highway north from Arambol/Pernem; ferry connects Keri Jetty to Tiracol.',
+    parkingInfo: 'Open parking near Keri ferry point and main beach entrance (exact capacity not verified).',
+    swimmingSafety: 'Strong estuary currents near the northern river mouth; swim cautiously away from the ferry channel.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Solitude seekers', 'Road trippers', 'Heritage explorers'],
+    nearbyAttractions: ['Fort Tiracol (across ferry)', 'Ajoba Temple', 'Kalacha Beach'],
+    nearbyBeaches: ['kalacha', 'arambol'],
+    facilities: ['Keri–Tiracol vehicle ferry', 'Small seasonal food stalls near jetty'],
+    responsibleGuidance: 'Keep the casuarina forest floor clean and observe river-mouth current warnings.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_at_the_Querim_Beach,_sun_reflections_and_coastal_guard,_Querim,_Kerim,_Goa,_India.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_at_the_Querim_Beach,_sun_reflections_and_coastal_guard,_Querim,_Kerim,_Goa,_India.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/The_Terekhol_River_and_Querim_Beach,_panoramic_view,_Goa,_India.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.7130, lng: 73.7030 },
+    distanceFromPanaji: '42 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March offers calm weather and clear estuary views.',
+    safetyTips: 'Beware tidal currents near the Terekhol river confluence.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'kalacha',
+    slug: 'kalacha',
+    name: 'Kalacha Beach',
+    aliases: ['Kalacha', 'Paliem Beach', 'Paliem Sweet Water Lake'],
+    region: 'North Goa',
+    taluka: 'Pernem',
+    village: 'Paliem / Khalchawada',
+    shortIntro: 'Sheltered Pernem cove hugging the famous Paliem Sweet Water Lake between Arambol and Querim.',
+    description: 'Kalacha (Paliem) Beach lies tucked just north of Arambol past the rocky cliff path, home to the scenic freshwater Paliem Sweet Water Lake (Vagkolam) separated from the Arabian Sea by a narrow strip of sand.',
+    atmosphere: 'Bohemian cliff cove, freshwater lake, scenic',
+    highlights: ['Paliem Sweet Water Lake', 'Jungle footpath to coastal banyan tree', 'Scenic cliff headland'],
+    activities: ['Freshwater lake wading', 'Cliff trail walks from Arambol', 'Paragliding views above headland'],
+    accessibility: 'Moderate',
+    transportInfo: 'Walkable along cliff trail north from Arambol Beach, or reachable via Paliem village hill road.',
+    parkingInfo: 'Not verified (limited hilltop parking near Paliem side).',
+    swimmingSafety: 'Lake edge is calm; ocean beach has rocky borders and limited lifeguard coverage.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Nature hikers', 'Photographers', 'Alternative travelers'],
+    nearbyAttractions: ['Paliem Sweet Water Lake', 'Arambol Cliff', 'Querim Beach'],
+    nearbyBeaches: ['arambol', 'querim'],
+    facilities: ['Basic seasonal shacks', 'Lake viewpoint paths'],
+    responsibleGuidance: 'Use no soaps or chemical sunscreens inside the delicate freshwater lake ecosystem.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sweet_Water_Lake_Arambol.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Sweet_Water_Lake_Arambol.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/On_the_Way_to_Sweet_Water_Lake,_Arambol_Beach,_Goa.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.6980, lng: 73.6970 },
+    distanceFromPanaji: '37 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March; footpath can be slippery during monsoon.',
+    safetyTips: 'Use sturdy shoes when crossing rocky headland path from Arambol.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'morjim',
+    slug: 'morjim',
+    name: 'Morjim Beach',
+    aliases: ['Morjim', 'Turtle Beach North Goa'],
+    region: 'North Goa',
+    taluka: 'Pernem',
+    village: 'Morjim',
+    shortIntro: 'Wide serene Chapora estuary shore famed as North Goa’s Olive Ridley turtle nesting sanctuary.',
+    description: 'Situated on the northern bank of the Chapora River mouth in Pernem Taluka, Morjim Beach is renowned for its expansive white sands, calm coastal breezes, migratory estuary birds, and legally protected Olive Ridley turtle nesting zones.',
+    atmosphere: 'Tranquil, ecological sanctuary, wide estuarine sands',
+    highlights: ['Olive Ridley turtle sanctuary', 'Chapora River confluence', 'Birdwatching near estuary'],
+    activities: ['Coastal birdwatching', 'Quiet sunset walks', 'Paddleboarding in calm waters'],
+    accessibility: 'Easy',
+    transportInfo: 'Cross Siolim–Chapora River bridge north from Bardez towards Morjim village.',
+    parkingInfo: 'Designated parking zones near main Morjim beach roads.',
+    swimmingSafety: 'Calm along central shore; beware Chapora River estuary currents at the southern spit.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Wildlife enthusiasts', 'Families', 'Slow travelers'],
+    nearbyAttractions: ['Chapora Estuary', 'Morjim Village', 'Ashwem Beach'],
+    nearbyBeaches: ['ashvem', 'chapora'],
+    facilities: ['Forest conservation checkpost', 'Seasonal shacks (noise-regulated)', 'Lifeguard station'],
+    responsibleGuidance: 'Strictly observe sound curfews, no beach lights, and fenced turtle nesting zones.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Morjim_Beach,_Goa,_India.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Morjim_Beach,_Goa,_India.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Morjim_Goa_view.JPG?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.6294, lng: 73.7358 },
+    distanceFromPanaji: '28 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March aligns with migratory birds and turtle conservation season.',
+    safetyTips: 'Jellyfish cautions occasionally appear near estuary confluence; check lifeguard flags.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+
+  // NORTH GOA — BARDEZ TALUKA
+  {
+    id: 'chapora',
+    slug: 'chapora',
+    name: 'Chapora Beach',
+    aliases: ['Chapora'],
+    region: 'North Goa',
+    taluka: 'Bardez',
+    village: 'Chapora',
+    shortIntro: 'Working Goan fishing village shore nestled beside Chapora jetty and towering Chapora Fort.',
+    description: 'Adjacent to the historic Chapora fishing jetty in Bardez Taluka, Chapora Beach offers authentic glimpses of traditional Goan fishing trawlers, coastal palms, and dramatic views across the Chapora River toward Morjim.',
+    atmosphere: 'Traditional fishing harbor, cliff views, local',
+    highlights: ['Chapora fishing jetty & boats', 'Chapora Fort overhead', 'Local village seafood stalls'],
+    activities: ['Harbor walks', 'Sunset photography', 'Climbing to Chapora Fort'],
+    accessibility: 'Easy',
+    transportInfo: 'Accessible via Chapora village market road from Vagator / Anjuna.',
+    parkingInfo: 'Street parking near Chapora jetty area (limited during fish-landing hours).',
+    swimmingSafety: 'Harbor/estuary traffic and rocky edges make this primarily a scenic harbor beach rather than a swimming spot.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Photographers', 'Local culture explorers'],
+    nearbyAttractions: ['Chapora Fort', 'Chapora Jetty', 'Vagator Beach'],
+    nearbyBeaches: ['vagator', 'ozran', 'morjim'],
+    facilities: ['Fishing jetty', 'Neighborhood village eateries'],
+    responsibleGuidance: 'Give way to working fisherfolk and local fish vendors around the jetty.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Chapora_beach.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Chapora_beach.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Chapora_fort_sea_meeting_river.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.6036, lng: 73.7374 },
+    distanceFromPanaji: '22 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Avoid swimming near active fishing trawler moorings.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'ozran',
+    slug: 'ozran',
+    name: 'Ozran Beach (Little Vagator)',
+    aliases: ['Ozran Beach', 'Ozran', 'Little Vagator', 'Little Vagator Beach'],
+    region: 'North Goa',
+    taluka: 'Bardez',
+    village: 'Vagator',
+    shortIntro: 'Sculpted red-cliff cove tucked between Vagator and Anjuna, famed for dramatic sunsets.',
+    description: 'Separated from Big Vagator by a grassy coastal headland, Ozran Beach (commonly called Little Vagator) features stepped cliff access, sculpted seaside stones, golden cove sands, and sweeping western sunsets.',
+    atmosphere: 'Dramatic cliff cove, sunset atmosphere, artistic',
+    highlights: ['Cliff steps down to the cove', 'Panoramic Arabian Sea sunset', 'Rocky headland promenade'],
+    activities: ['Sunset viewing', 'Cliffside dining', 'Photography'],
+    accessibility: 'Moderate',
+    transportInfo: 'Reachable down cliff steps off Ozran Beach Road (Vagator–Anjuna).',
+    parkingInfo: 'Hilltop private parking areas above the cliff descent.',
+    swimmingSafety: 'Watch out for submerged rocks near both cove flanks.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Sunset seekers', 'Photographers', 'Youth groups'],
+    nearbyAttractions: ['Vagator Beach', 'Anjuna Beach', 'Chapora Fort'],
+    nearbyBeaches: ['vagator', 'anjuna', 'chapora'],
+    facilities: ['Hilltop parking', 'Cliffside eateries'],
+    responsibleGuidance: 'Stay clear of steep cliff edges in low light.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.5940, lng: 73.7341 },
+    distanceFromPanaji: '22 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March.',
+    safetyTips: 'Steep stepped descent; carry a torch after dusk.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'sinquerim',
+    slug: 'sinquerim',
+    name: 'Sinquerim Beach',
+    aliases: ['Sinquerim', 'Fort Aguada Beach'],
+    region: 'North Goa',
+    taluka: 'Bardez',
+    village: 'Candolim / Sinquerim',
+    shortIntro: 'Historic stretch meeting the 17th-century sea wall of Lower Fort Aguada.',
+    description: 'Anchoring the southern end of the Candolim–Calangute–Baga coastline, Sinquerim Beach meets the historic stone ramparts of Fort Aguada with calm golden sand and clear views across Aguada Bay toward Panaji.',
+    atmosphere: 'Scenic historic sea-fort edge, family friendly',
+    highlights: ['Lower Fort Aguada sea wall', 'Panoramic Aguada Bay views', 'Golden sand strip'],
+    activities: ['Fort Aguada heritage visit', 'Water sports (seasonal)', 'Sunset walks'],
+    accessibility: 'Easy',
+    transportInfo: 'Southern road continuation of Candolim Beach Road directly to Fort Aguada jetty.',
+    parkingInfo: 'Public parking near Taj / Fort Aguada entrance road.',
+    swimmingSafety: 'Steeper surf drop near northern flank; follow lifeguard station warnings.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Heritage + beach visitors', 'Families'],
+    nearbyAttractions: ['Fort Aguada & Lighthouse', 'Sinquerim Fort', 'Candolim Beach'],
+    nearbyBeaches: ['candolim', 'coco'],
+    facilities: ['Lifeguards', 'Restrooms near fort entrance', 'Water sports booths'],
+    responsibleGuidance: 'Help preserve the 1612 laterite fortifications of Sinquerim.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sinquerim_Beach,_Goa.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Sinquerim_Beach,_Goa.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Sinquerim_beach_ruinic_fort.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.5027, lng: 73.7669 },
+    distanceFromPanaji: '13 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March.',
+    safetyTips: 'Beware slippery moss on Fort Aguada breakwater rocks.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'coco',
+    slug: 'coco',
+    name: 'Coco Beach',
+    aliases: ['Coco', 'Nerul Coco Beach'],
+    region: 'North Goa',
+    taluka: 'Bardez',
+    village: 'Nerul',
+    shortIntro: 'Calm Mandovi estuary fishing cove in Nerul facing Panaji and Aguada Fort hills.',
+    description: 'Coco Beach sits peacefully along Nerul Bay on the Mandovi River mouth, bordered by coconut palms and small local boats running dolphin-spotting excursions into Aguada Bay.',
+    atmosphere: 'Calm river-bay jetty, family boat launch',
+    highlights: ['Mandovi River bay views', 'Local fishermen & dolphin tour jetty', 'Reis Magos headland view'],
+    activities: ['Local boat rides (licensed)', 'Sunset bay walks', 'Visiting Reis Magos Fort nearby'],
+    accessibility: 'Easy',
+    transportInfo: 'Accessible via Nerul–Reis Magos coastal road (~9 km from Panaji via Betim).',
+    parkingInfo: 'Small parking near Nerul boat jetty.',
+    swimmingSafety: 'Silty bay water and boat traffic; primarily used for walks and boat departures rather than deep swimming.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Families', 'Quiet evening strolls', 'Heritage trippers'],
+    nearbyAttractions: ['Reis Magos Fort', 'Nerul River', 'Miramar across bay'],
+    nearbyBeaches: ['kegdole', 'sinquerim', 'miramar'],
+    facilities: ['Boat jetty', 'Small local tea/snack stalls'],
+    responsibleGuidance: 'Select responsible boat operators maintaining safe margins around dolphins.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Coco_Beach,Goa.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Coco_Beach,Goa.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Coco_Beach_Goa_25012016.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.4998, lng: 73.7902 },
+    distanceFromPanaji: '9 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Stay clear of small mooring lines around jetty ramps.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'kegdole',
+    slug: 'kegdole',
+    name: 'Kegdole Beach',
+    aliases: ['Kegdole', 'Kegdavali Beach'],
+    region: 'North Goa',
+    taluka: 'Bardez',
+    village: 'Reis Magos / Verem',
+    shortIntro: 'Quiet wooded bay tucked below Reis Magos along the Mandovi River mouth.',
+    description: 'Set quietly along the Reis Magos–Verem bank opposite Miramar, Kegdole is a lesser-known small sandy pocket backed by coastal greenery looking straight across the Mandovi confluence.',
+    atmosphere: 'Quiet neighborhood cove, wooded bluff',
+    highlights: ['Views across to Miramar and Panaji', 'Reis Magos Fort nearby', 'Uncrowded riverside coast'],
+    activities: ['Quiet shoreline walks', 'Photography'],
+    accessibility: 'Moderate',
+    transportInfo: 'Narrow residential approach via Reis Magos / Verem near Fort.',
+    parkingInfo: 'Not verified (narrow village approach lanes).',
+    swimmingSafety: 'Mandovi river currents near estuary; unpatrolled shoreline.',
+    crowdLevel: 'Deserted',
+    bestFor: ['Solitude seekers', 'Local explorers'],
+    nearbyAttractions: ['Reis Magos Fort', 'Coco Beach'],
+    nearbyBeaches: ['coco', 'sinquerim'],
+    facilities: ['Not verified — minimal commercial presence'],
+    responsibleGuidance: 'Park respectfully without blocking village homes in Reis Magos.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.5033, lng: 73.8183 },
+    distanceFromPanaji: '7 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March.',
+    safetyTips: 'Unpatrolled riverside shore; avoid deep wading.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+
+  // NORTH GOA — TISWADI TALUKA
+  {
+    id: 'miramar',
+    slug: 'miramar',
+    name: 'Miramar Beach',
+    aliases: ['Miramar', 'Gaspar Dias Beach'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Panaji / Taleigao',
+    shortIntro: 'Panaji’s iconic palm-lined urban shoreline looking toward Aguada Fort across the Mandovi.',
+    description: 'Miramar (historically Gaspar Dias) stretches right at the edge of Panaji where the Mandovi River meets the Arabian Sea. Its accessible promenade, shady palms, and views of Fort Aguada make it Goa’s favorite evening walk spot.',
+    atmosphere: 'Scenic city promenade, sunset views, family hub',
+    highlights: ['Panaji coastal promenade', 'Mandovi–Sea confluence', 'Views of Aguada Fort lighthouse'],
+    activities: ['Evening strolls', 'Cycling', 'Street food snacks near circle'],
+    accessibility: 'Easy',
+    transportInfo: '3 km from Panaji Kadamba Bus Stand along DB Marg.',
+    parkingInfo: 'Roadside parking along Miramar Circle and Dayanand Bandodkar Marg.',
+    swimmingSafety: 'Strong undercurrents where river meets sea; observe red warning flags and lifeguard announcements.',
+    crowdLevel: 'Crowded',
+    bestFor: ['Families', 'Panaji evening walkers', 'Locals'],
+    nearbyAttractions: ['Panaji Fontainhas', 'Dona Paula Viewpoint', 'Caranzalem Beach'],
+    nearbyBeaches: ['caranzalem', 'dona-paula'],
+    facilities: ['Lifeguard station', 'Walking promenade', 'Public restrooms nearby'],
+    responsibleGuidance: 'Use municipal bins along the promenade to keep the capital city beach clean.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_from_the_Miramar_Beach_in_Goa,_India.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Sunset_from_the_Miramar_Beach_in_Goa,_India.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Miramar_24022016.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.4831, lng: 73.8072 },
+    distanceFromPanaji: '3 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'Year-round promenade walks; sunset skies clearest November–February.',
+    safetyTips: 'Strong estuarine river currents offshore; listen to lifeguards.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'caranzalem',
+    slug: 'caranzalem',
+    name: 'Caranzalem Beach',
+    aliases: ['Caranzalem'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Caranzalem / Taleigao',
+    shortIntro: 'Long residential extension of Miramar running peacefully toward Dona Paula along Tiswadi’s coast.',
+    description: 'Continuing directly south of Miramar along DB Marg, Caranzalem Beach offers a calmer, neighborhood-paced expanse of flat firm sand popular with morning joggers, birders, and fisherfolk.',
+    atmosphere: 'Neighborhood calm, jogger friendly, clean',
+    highlights: ['Firm wide morning-walk sands', 'Calmer alternative to Miramar', 'Coastal bird life'],
+    activities: ['Sunrise/sunset jogging', 'Walking', 'Quiet coastal seating'],
+    accessibility: 'Easy',
+    transportInfo: '5 km southwest of Panaji along Miramar–Dona Paula road.',
+    parkingInfo: 'Roadside street parking along coastal road.',
+    swimmingSafety: 'Calm surf inside bay; lower lifeguard density than main Miramar circle.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Runners', 'Families', 'Panaji residents'],
+    nearbyAttractions: ['Miramar Beach', 'Dona Paula', 'Goa Science Centre'],
+    nearbyBeaches: ['miramar', 'dona-paula', 'vaiguinim'],
+    facilities: ['Cafes across coastal avenue'],
+    responsibleGuidance: 'Keep mornings peaceful along residential coastal lanes.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.4673, lng: 73.8119 },
+    distanceFromPanaji: '5 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Stay visible when crossing coastal avenue.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'dona-paula',
+    slug: 'dona-paula',
+    name: 'Dona Paula Beach',
+    aliases: ['Dona Paula', 'Dona Paula Jetty'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Dona Paula',
+    shortIntro: 'Scenic rocky promontory and sheltered bay overlooking the Zuari and Mandovi confluence.',
+    description: 'Positioned at the western tip of Tiswadi peninsula near Panaji, Dona Paula pairs a legendary cliff viewpoint overlooking Mormugao Harbour across the Zuari estuary with a calm sheltered waterfront below.',
+    atmosphere: 'Scenic sea viewpoint, historic promenade, lively',
+    highlights: ['Dona Paula Viewpoint & Sculpture', 'Mormugao Harbour panoramas', 'Sheltered bay waters'],
+    activities: ['Viewpoint sightseeing', 'Local handicraft stalls', 'Kayaking & seasonal bay sports'],
+    accessibility: 'Easy',
+    transportInfo: '7 km from Panaji with regular local buses and taxis.',
+    parkingInfo: 'Dedicated paid tourist parking zone near Dona Paula promenade.',
+    swimmingSafety: 'Rocky shoreline near jetty; water sports operate only in calm licensed zones.',
+    crowdLevel: 'Crowded',
+    bestFor: ['Sightseers', 'Families', 'Sunset viewers'],
+    nearbyAttractions: ['Raj Bhavan', 'Vaiguinim Beach', 'Miramar'],
+    nearbyBeaches: ['vaiguinim', 'caranzalem', 'miramar'],
+    facilities: ['Jetty promenade', 'Craft stalls', 'Parking area', 'Restrooms (paid/public)'],
+    responsibleGuidance: 'Do not climb restricted sea-rocks below the jetty viewpoint.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Fishing_Boats_anchored_at_Dona_Paula_,_Goa.jpg?width=960',
+    images: ['https://commons.wikimedia.org/wiki/Special:FilePath/Fishing_Boats_anchored_at_Dona_Paula_,_Goa.jpg?width=960'],
+    imageVerified: true,
+    coordinates: { lat: 15.4511, lng: 73.8034 },
+    distanceFromPanaji: '7 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Stay within safety railings along rocky cliff viewpoint.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'vaiguinim',
+    slug: 'vaiguinim',
+    name: 'Vaiguinim Beach',
+    aliases: ['Vaiguinim', 'Vainguinim Beach'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Dona Paula / Taleigao',
+    shortIntro: 'Sheltered silver-sand bay just east of Dona Paula overlooking the Zuari estuary.',
+    description: 'Vaiguinim (Vainguinim) is a calm crescent cove tucked quietly around Dona Paula bay facing south across the Zuari River mouth toward Vasco da Gama.',
+    atmosphere: 'Calm, upscale bay cove, sheltered waters',
+    highlights: ['Sheltered cove near Dona Paula', 'Quiet Zuari bay views', 'Gentle tidal water'],
+    activities: ['Evening walks', 'Photography', 'Quiet seaside dining'],
+    accessibility: 'Moderate',
+    transportInfo: '8 km from Panaji near Dona Paula bay road; beach access path runs alongside resort edge.',
+    parkingInfo: 'Not verified (limited public roadside parking near lane entry).',
+    swimmingSafety: 'Calm sheltered waters; check public beach access signage.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Couples', 'Quiet travelers'],
+    nearbyAttractions: ['Dona Paula Viewpoint', 'Bambolim Beach'],
+    nearbyBeaches: ['dona-paula', 'bambolim'],
+    facilities: ['Not verified — public beach access via side lane'],
+    responsibleGuidance: 'Follow designated public beach access paths respectfully.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.4557, lng: 73.8139 },
+    distanceFromPanaji: '8 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March.',
+    safetyTips: 'Mind incoming tides along the narrow southern headland.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'bambolim',
+    slug: 'bambolim',
+    name: 'Bambolim Beach',
+    aliases: ['Bambolim'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Bambolim',
+    shortIntro: 'Shell-strewn quiet bay along Zuari mouth tucked below wooded laterite hills in Tiswadi.',
+    description: 'Overlooking Bambolim Bay on the southern shore of Tiswadi peninsula, Bambolim Beach is a calm, shaded pocket dotted with shells and tranquil coastal paths.',
+    atmosphere: 'Peaceful, wooded slope, estuarine bay',
+    highlights: ['Shell-dotted sandbar', 'Zuari River estuary vista', 'Quiet palm backdrop'],
+    activities: ['Shell spotting (without collecting)', 'Sunset views', 'Nature walks'],
+    accessibility: 'Easy',
+    transportInfo: '7 km south of Panaji off NH-66 near Goa University / GMC Bambolim.',
+    parkingInfo: 'Not verified (small lane parking near coastal village access).',
+    swimmingSafety: 'Estuarine waters with limited public lifeguard presence; best for wading & sunset walks.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Peace seekers', 'Nature enthusiasts'],
+    nearbyAttractions: ['Goa University plateau', 'Siridao Beach', 'Vaiguinim'],
+    nearbyBeaches: ['siridao', 'vaiguinim'],
+    facilities: ['Minimal verified public amenities'],
+    responsibleGuidance: 'Avoid taking shells or disturbing intertidal marine creatures.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Bambolim_beach,_Goa_vrvbgoa2k24_(10).jpg?width=960',
+    images: ['https://commons.wikimedia.org/wiki/Special:FilePath/Bambolim_beach,_Goa_vrvbgoa2k24_(10).jpg?width=960'],
+    imageVerified: true,
+    coordinates: { lat: 15.4512, lng: 73.8528 },
+    distanceFromPanaji: '8 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Silty seabed at low tide; wear water-safe sandals.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'siridao',
+    slug: 'siridao',
+    name: 'Siridao Beach',
+    aliases: ['Siridao', 'Shell Beach Goa'],
+    region: 'North Goa',
+    taluka: 'Tiswadi',
+    village: 'Siridao',
+    shortIntro: 'Historic shell-strewn fishing shore on Tiswadi’s southern coast near Jesus of Nazareth chapel.',
+    description: 'Set quietly where the Zuari River opens toward the sea, Siridao Beach is famed locally as a shell-strewn shore backed by picturesque village homes, fishing canoes, and hillside caves near Jesus of Nazareth Chapel.',
+    atmosphere: 'Historic village harbor, shell shore, peaceful',
+    highlights: ['Shell & pearl-oyster shoreline', 'Jesus of Nazareth hilltop chapel', 'Quiet Zuari River bay'],
+    activities: ['Chapel heritage walk', 'Photography', 'Low-tide beach walks'],
+    accessibility: 'Easy',
+    transportInfo: '10 km south of Panaji off NH-66 via Siridao village road.',
+    parkingInfo: 'Village street parking near church approach.',
+    swimmingSafety: 'Rocky and silty intertidal floor; not a primary deep-swimming beach.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Heritage explorers', 'Photographers', 'Quiet visitors'],
+    nearbyAttractions: ['Chapel of Jesus of Nazareth', 'Bambolim Beach', 'Old Goa'],
+    nearbyBeaches: ['bambolim'],
+    facilities: ['Local village stores & small eateries'],
+    responsibleGuidance: 'Observe intertidal life gently; leave shells where they belong.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Siridao_Beach_(3259016420).jpg?width=960',
+    images: ['https://commons.wikimedia.org/wiki/Special:FilePath/Siridao_Beach_(3259016420).jpg?width=960'],
+    imageVerified: true,
+    coordinates: { lat: 15.4451, lng: 73.8550 },
+    distanceFromPanaji: '10 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March; Peixe Feast after Easter celebrates local culture.',
+    safetyTips: 'Sharp broken shells along tide line; wear footwear.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+
+  // SOUTH GOA — MORMUGAO TALUKA
+  {
+    id: 'bogmalo',
+    slug: 'bogmalo',
+    name: 'Bogmalo Beach',
+    aliases: ['Bogmalo'],
+    region: 'South Goa',
+    taluka: 'Mormugao',
+    village: 'Bogmalo / Chicalim',
+    shortIntro: 'Curved sandy cove just minutes from Dabolim Airport bordered by friendly village cafes.',
+    description: 'Nested in a picturesque crescent in Mormugao Taluka just 4 km from Goa International Airport (Dabolim), Bogmalo offers calm waters, scuba dive centers exploring nearby Grande Island reefs, and relaxed village restaurants.',
+    atmosphere: 'Cozy harbor crescent, dive hub, friendly',
+    highlights: ['Minutes from Dabolim Airport', 'Dive center base for Grande Island', 'Sheltered sandy curve'],
+    activities: ['Scuba diving training', 'Beach dining', 'Sunset walks'],
+    accessibility: 'Easy',
+    transportInfo: '4 km from Dabolim Airport / 8 km from Vasco da Gama.',
+    parkingInfo: 'Dedicated village parking lot along Bogmalo entry.',
+    swimmingSafety: 'Generally calm bay; follow lifeguard flags near southern end.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Divers', 'Short-transit travelers', 'Families'],
+    nearbyAttractions: ['Naval Aviation Museum', 'Hollant Beach', 'Grande Island'],
+    nearbyBeaches: ['holland-issorsim', 'hansa', 'baina'],
+    facilities: ['Lifeguards', 'Dive centers', 'Restaurants & guesthouses', 'Parking'],
+    responsibleGuidance: 'Choose eco-certified dive operators protecting corals off Grande Island.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Bogmalo_Beach_View.jpg?width=960',
+    images: [
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Bogmalo_Beach_View.jpg?width=960',
+      'https://commons.wikimedia.org/wiki/Special:FilePath/Bogmalo_beach_1.jpg?width=960'
+    ],
+    imageVerified: true,
+    coordinates: { lat: 15.3697, lng: 73.8336 },
+    distanceFromPanaji: '27 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March offers best underwater visibility for dive trips.',
+    safetyTips: 'Stay clear of boat moorings at northern side of bay.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'baina',
+    slug: 'baina',
+    name: 'Baina Beach',
+    aliases: ['Baina'],
+    region: 'South Goa',
+    taluka: 'Mormugao',
+    village: 'Vasco da Gama',
+    shortIntro: 'Broad urban crescent shore bordering Vasco da Gama with coastal views toward Mormugao Harbour.',
+    description: 'Situated just 2 km from Vasco da Gama Railway Station in Mormugao Taluka, Baina Beach is an active local town shoreline overlooking anchored ships and scenic headland cliffs.',
+    atmosphere: 'Urban coastal promenade, sunset vista',
+    highlights: ['Close to Vasco da Gama city', 'Views of Mormugao Harbour headland', 'Evening breeze spot'],
+    activities: ['Evening walks', 'Coastal views', 'Seasonal local water rides'],
+    accessibility: 'Easy',
+    transportInfo: '2 km from Vasco da Gama railway & bus stand.',
+    parkingInfo: 'Roadside town parking along Baina promenade.',
+    swimmingSafety: 'Verify local flags and avoid deep-water swimming near rocky headland sections.',
+    crowdLevel: 'Moderate',
+    bestFor: ['Vasco locals', 'Short city stops'],
+    nearbyAttractions: ['Japanese Garden (Sada)', 'Mormugao Port', 'Bogmalo Beach'],
+    nearbyBeaches: ['bogmalo', 'hansa'],
+    facilities: ['Basic promenade amenities', 'Town shops nearby'],
+    responsibleGuidance: 'Keep town promenade clean and respect local neighborhoods.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Baina_beach_(100406126).jpg?width=960',
+    images: ['https://commons.wikimedia.org/wiki/Special:FilePath/Baina_beach_(100406126).jpg?width=960'],
+    imageVerified: true,
+    coordinates: { lat: 15.3945, lng: 73.8077 },
+    distanceFromPanaji: '29 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'October to March.',
+    safetyTips: 'Avoid swimming near shipping lane headlands.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+  {
+    id: 'hansa',
+    slug: 'hansa',
+    name: 'Hansa Beach',
+    aliases: ['Hansa', 'INS Hansa Coast'],
+    region: 'South Goa',
+    taluka: 'Mormugao',
+    village: 'Chicalim / Dabolim',
+    shortIntro: 'Restricted-access shoreline adjacent to INS Hansa Naval Base near Vasco and Bogmalo.',
+    description: 'Hansa Beach lies along the peninsula adjacent to the INS Hansa Naval Aviation Base in Mormugao Taluka. Due to active Indian Navy defense security perimeter rules, direct civilian land access is restricted and not open like standard public tourist beaches.',
+    atmosphere: 'Restricted naval enclave shore',
+    highlights: ['Adjacent to Naval Aviation Museum & INS Hansa', 'Protected naval coastal perimeter'],
+    activities: ['Visiting nearby Naval Aviation Museum (public inland attraction)'],
+    accessibility: 'Difficult',
+    transportInfo: 'Located near Dabolim / Chicalim naval perimeter; public vehicles cannot enter restricted naval beach zones.',
+    parkingInfo: 'No public beach parking (restricted military area).',
+    swimmingSafety: 'Public swimming is not permitted inside restricted naval security zones.',
+    crowdLevel: 'Deserted',
+    bestFor: ['Advisory notice: civilian land entry restricted'],
+    nearbyAttractions: ['Naval Aviation Museum (public inland)', 'Bogmalo Beach (nearest open public beach)'],
+    nearbyBeaches: ['bogmalo', 'baina'],
+    facilities: ['Not available for public tourists (Naval perimeter)'],
+    responsibleGuidance: 'Respect Indian Navy security signage and never photograph restricted defense installations; visit neighboring Bogmalo Beach for public beach access.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.3758, lng: 73.8133 },
+    distanceFromPanaji: '26 km',
+    bestTimeToVisit: ['Not verified — civilian entry restricted'],
+    bestSeason: 'Public civilian beach entry is restricted year-round.',
+    safetyTips: 'Civilian entry is restricted by INS Hansa Naval Base security.',
+    isPublished: true,
+    verificationStatus: 'Needs Location Review',
+    verificationNotes: 'Civilian land entry is restricted under INS Hansa Naval jurisdiction. Flagged for Admin advisory notice.'
+  },
+
+  // SOUTH GOA — SALCETE TALUKA
+  {
+    id: 'majorda',
+    slug: 'majorda',
+    name: 'Majorda Beach',
+    aliases: ['Majorda'],
+    region: 'South Goa',
+    taluka: 'Salcete',
+    village: 'Majorda',
+    shortIntro: 'Famous white-sand Salcete shore celebrated for historic Goan toddy-fermented village bakeries.',
+    description: 'Set between Betalbatim and Utorda in Salcete Taluka, Majorda Beach pairs mile after mile of soft pale sand with deep Goan culinary heritage—credited as the historic birthplace of Goa’s Jesuit-era toddy-fermented pao baking tradition.',
+    atmosphere: 'Spacious, relaxed, culinary village roots',
+    highlights: ['Powdery white Salcete sand', 'Historic Goan bakery heritage', 'Uncrowded family shacks'],
+    activities: ['Beach walking', 'Traditional Goan bakery tastings nearby', 'Sunset dining'],
+    accessibility: 'Easy',
+    transportInfo: '11 km northwest of Margao; served by Majorda Junction Railway Station.',
+    parkingInfo: 'Roadside parking near main Majorda beach access lanes.',
+    swimmingSafety: 'Gentle dry-season shore break; swim near lifeguards during daytime.',
+    crowdLevel: 'Peaceful',
+    bestFor: ['Families', 'Culinary travelers', 'Relaxation'],
+    nearbyAttractions: ['Mae de Deus Church', 'Majorda Village Bakeries', 'Betalbatim Beach'],
+    nearbyBeaches: ['betalbatim', 'utorda'],
+    facilities: ['Lifeguards', 'Family beach shacks', 'Bakery cafes inland'],
+    responsibleGuidance: 'Buy warm morning pao and bebinca directly from family village bakeries.',
+    image: 'https://commons.wikimedia.org/wiki/Special:FilePath/Majorda_Beach..JPG?width=960',
+    images: ['https://commons.wikimedia.org/wiki/Special:FilePath/Majorda_Beach..JPG?width=960'],
+    imageVerified: true,
+    coordinates: { lat: 15.3161, lng: 73.9197 },
+    distanceFromPanaji: '30 km',
+    bestTimeToVisit: ['October', 'November', 'December', 'January', 'February', 'March'],
+    bestSeason: 'November to March.',
+    safetyTips: 'Obey daytime lifeguard zone flags.',
+    isPublished: true,
+    verificationStatus: 'Verified'
+  },
+
+  // SOUTH GOA — QUEPEM / CANACONA BORDER
+  {
+    id: 'dharvalem',
+    slug: 'dharvalem',
+    name: 'Dharvalem Beach',
+    aliases: ['Dharvalem', 'Darvalem Beach', 'Chota Cola Beach'],
+    region: 'South Goa',
+    taluka: 'Canacona',
+    village: 'Khola / Quitol Border',
+    shortIntro: 'Tiny remote South Goa cove near the Quepem–Canacona coastal border — location details flagged for verification.',
+    description: 'Dharvalem (sometimes called Darvalem or Chota Cola) is a small cliff-ringed cove positioned along the hilly coastal transition between Quepem (Quitol/Canaguinim) and Canacona (Khola/Cola). Commercial infrastructure is absent and road paths vary seasonally.',
+    atmosphere: 'Remote rocky cove, undeveloped',
+    highlights: ['Secluded cliff-backed cove', 'Untouched coastal terrain'],
+    activities: ['Scenic cliff overlook photography (only via safe tracks)'],
+    accessibility: 'Difficult',
+    transportInfo: 'Unmarked village hill tracks near Cola / Quitol border; local guidance advised.',
+    parkingInfo: 'Not verified',
+    swimmingSafety: 'Unpatrolled rocky cove with no lifeguard coverage; swimming not verified safe.',
+    crowdLevel: 'Deserted',
+    bestFor: ['Guided eco-explorers'],
+    nearbyAttractions: ['Cola Beach', 'Cabo de Rama', 'Canaguinim'],
+    nearbyBeaches: ['cola', 'canaguinim', 'kakolem'],
+    facilities: ['Not verified — no established public facilities'],
+    responsibleGuidance: 'Do not trespass private village orchards or hike steep wet slopes unguided.',
+    image: '',
+    images: [],
+    imageVerified: false,
+    coordinates: { lat: 15.0652, lng: 73.9668 },
+    distanceFromPanaji: '46 km',
+    bestTimeToVisit: ['November', 'December', 'January', 'February'],
+    bestSeason: 'Dry winter months only; access paths unverified during monsoon.',
+    safetyTips: 'Unpatrolled cove; verify trail conditions locally before descending.',
+    isPublished: true,
+    verificationStatus: 'Needs Location Review',
+    verificationNotes: 'Administrative boundary lies along the Quepem–Canacona coastal border; exact public trail access and facilities require on-ground Admin verification.'
+  }
+];
+
+export const goaBeaches: Beach[] = [
+  ...RAW_EXISTING_BEACHES.map((b) => {
+    const meta = EXISTING_BEACH_TAXONOMY[b.id];
+    const resolvedImage = meta && meta.imageOverride !== undefined ? meta.imageOverride : b.image;
+    const resolvedImages = meta && meta.imageOverride !== undefined
+      ? (meta.imageOverride ? [meta.imageOverride, ...b.images.slice(1)] : [])
+      : b.images;
+    return {
+      ...b,
+      slug: meta?.slug || b.id,
+      taluka: meta?.taluka || (b.region === 'North Goa' ? 'Bardez' : 'Salcete'),
+      village: meta?.village || b.name.replace(/\s*Beach.*$/i, ''),
+      aliases: meta?.aliases || [b.name],
+      nearbyBeaches: meta?.nearbyBeaches || [],
+      parkingInfo: meta?.parkingInfo || 'Public/village parking available near main beach road',
+      swimmingSafety: b.safetyTips || 'Verify daily Drishti lifeguard flag conditions.',
+      responsibleGuidance: meta?.responsibleGuidance || 'Keep coastline litter-free and support locally owned Goan businesses.',
+      image: resolvedImage,
+      images: resolvedImages,
+      imageVerified: meta?.imageVerified !== undefined ? meta.imageVerified : Boolean(resolvedImage),
+      isPublished: true,
+      verificationStatus: meta?.verificationStatus || 'Verified',
+      verificationNotes: meta?.verificationNotes || ''
+    };
+  }),
+  ...NEW_GOA_BEACHES
+];
+
+export const getBeachRegionSlug = (region: string) =>
+  region.toLowerCase().includes('south') ? 'south-goa' : 'north-goa';
+
+export const getBeachCanonicalPath = (beach: Pick<Beach, 'id' | 'slug' | 'region'>) =>
+  `/beaches/${getBeachRegionSlug(beach.region)}/${beach.slug || beach.id}`;
+
+export const findBeachBySlugOrAlias = (query: string, list: Beach[] = goaBeaches): Beach | undefined => {
+  const raw = decodeURIComponent(String(query || '')).toLowerCase().trim();
+  if (!raw) return undefined;
+  const cleanKey = (s: string) => s.toLowerCase().replace(/\bbeach\b/gi, '').replace(/[^a-z0-9]/g, '');
+  const qKey = cleanKey(raw);
+  return list.find((b) => {
+    const idSlug = [b.id, b.slug || '', b.name].map((x) => x.toLowerCase().trim());
+    if (idSlug.includes(raw) || idSlug.some((x) => cleanKey(x) === qKey)) return true;
+    return (b.aliases || []).some((a) => {
+      const al = a.toLowerCase().trim();
+      const alSlug = al.replace(/\s+/g, '-');
+      return al === raw || alSlug === raw || cleanKey(al) === qKey;
+    });
+  });
+};
+
 export const getBeachesByRegion = (region: string) => {
   return goaBeaches.filter(beach => beach.region === region);
+};
+
+export const getBeachesByTaluka = (taluka: string) => {
+  return goaBeaches.filter(beach => (beach.taluka || '').toLowerCase() === taluka.toLowerCase());
 };
